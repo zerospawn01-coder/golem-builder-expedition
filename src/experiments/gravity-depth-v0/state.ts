@@ -47,3 +47,10 @@ export function loadGravityState(storage: Pick<Storage, 'getItem'>): GravityExpe
 export function saveGravityState(storage: Pick<Storage, 'setItem'>, state: GravityExperimentState) {
   storage.setItem(GRAVITY_STATE_KEY, JSON.stringify(state));
 }
+
+/** localStorage that never throws: sandboxed or private browsers may block storage; the experiment then runs without persistence. */
+export const safeGravityStorage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> = {
+  getItem: (key) => { try { return globalThis.localStorage?.getItem(key) ?? null; } catch { return null; } },
+  setItem: (key, value) => { try { globalThis.localStorage?.setItem(key, value); } catch { /* storage unavailable */ } },
+  removeItem: (key) => { try { globalThis.localStorage?.removeItem(key); } catch { /* storage unavailable */ } },
+};

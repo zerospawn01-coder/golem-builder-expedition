@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { RotateCcw } from 'lucide-react';
 import './theme.css';
 import { evaluateGravityDepth, snapshotUnit } from './engine';
-import { createInitialGravityState, GRAVITY_STATE_KEY, loadGravityState, saveGravityState } from './state';
+import { createInitialGravityState, GRAVITY_STATE_KEY, loadGravityState, safeGravityStorage, saveGravityState } from './state';
 import {
   advanceGravityDay,
   advanceGravityRun,
@@ -91,12 +91,12 @@ function Header({ state, tab, setTab, onReset }: { state: GravityExperimentState
 }
 
 export default function GravityDepthExperiment() {
-  const [state, setState] = useState<GravityExperimentState>(() => loadGravityState(localStorage));
+  const [state, setState] = useState<GravityExperimentState>(() => loadGravityState(safeGravityStorage));
   const [tab, setTab] = useState<GravityTab>(() => (state.run ? 'zone' : 'foundry'));
   const [build, setBuild] = useState<GravityBuildSelection>({ body: 'wood', core: 'wind', rune: 'speed' });
   const [memo, setMemo] = useState('');
 
-  useEffect(() => saveGravityState(localStorage, state), [state]);
+  useEffect(() => saveGravityState(safeGravityStorage, state), [state]);
   useEffect(() => { if (state.run) setTab('zone'); }, [state.run]);
 
   const activeUnit = state.units.find((unit) => unit.id === state.activeUnitId) ?? state.units[0];
@@ -157,7 +157,7 @@ export default function GravityDepthExperiment() {
   }
 
   const resetExperiment = () => {
-    localStorage.removeItem(GRAVITY_STATE_KEY);
+    safeGravityStorage.removeItem(GRAVITY_STATE_KEY);
     setState(createInitialGravityState());
     setTab('foundry');
   };

@@ -34,6 +34,7 @@ RELEASE READY    NO
 `GRAVITY_DEPTH_V0` has provided enough evidence for its central design hypothesis. Do not expand the current test population before improving product completeness.
 
 - Move the experiment presentation toward the product's foundry and anomalous-zone UI language.
+  - Status (2026-12-13): presentation pass 1 implemented. The isolated experiment now uses the product header, FOUNDRY / DEPLOYMENT / UNITS tabs, part-card fabrication, a depth-profile deployment screen, live depth telemetry, route cards, cargo confirmation, and a deployment report. Rules, save key, and evaluation function are unchanged. State transitions previously embedded in the UI were moved to `model.ts` without behavior change.
 - Preserve POWER / WORK route choice, cumulative damage, and RETURN / CONTINUE decisions.
 - Preserve unknown-material disclosure boundaries.
 - Keep prediction and resolution on the same evaluation function.

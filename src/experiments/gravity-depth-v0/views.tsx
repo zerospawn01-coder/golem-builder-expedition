@@ -223,7 +223,7 @@ export function RunView({ state, unit, memo, setMemo, onToggleCargo, onHypothesi
       {lastLine}
       <Divider />
       <div className="space-y-3">
-        <div className="flex items-baseline justify-between"><div className="text-xl font-bold"><span className="gb-display gb-aether-text mr-2">D{nextDepth}</span>{DEPTH_INFO[nextDepth].ja}</div><Label>FORECAST · 予測</Label></div>
+        <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1"><div className="text-xl font-bold"><span className="gb-display gb-aether-text mr-2">D{nextDepth}</span>{DEPTH_INFO[nextDepth].ja}</div><Label>FORECAST · 予測</Label></div>
         <DamageSummary evaluation={next} />
         <div className="text-[12px] gb-muted">感知：<span className="gb-aether-text">{cargoName(next.rewardPreview[0], state.knownMaterials)}</span></div>
       </div>
@@ -294,7 +294,7 @@ export function RunView({ state, unit, memo, setMemo, onToggleCargo, onHypothesi
   return <div className="max-w-2xl mx-auto space-y-3">
     <Card className="px-4 py-3">
       <div className="flex items-center gap-3">
-        <div className="relative w-14 h-14 shrink-0 flex items-center justify-center">
+        <div className="relative w-14 h-14 shrink-0 hidden sm:flex items-center justify-center">
           <Sigil size={56} className="absolute inset-0" opacity={destroyed ? 0.2 : 0.8} spin={!destroyed} />
           <span className={`w-2 h-2 rounded-full ${destroyed ? 'bg-[var(--gb-ember)]' : 'bg-[var(--gb-aether)] gb-pulse shadow-[0_0_8px_rgba(98,227,209,0.9)]'}`} />
         </div>
@@ -302,7 +302,7 @@ export function RunView({ state, unit, memo, setMemo, onToggleCargo, onHypothesi
           <div className="font-bold truncate">{unitDisplayName(unit)}</div>
           <DepthPips current={run.currentDepth} completed={run.depthResults} destroyedAt={destroyed ? last.depth : undefined} />
         </div>
-        <div className="w-32 shrink-0 space-y-1">
+        <div className="w-28 sm:w-32 shrink-0 space-y-1">
           <div className="flex justify-between text-[11px]"><span className="gb-label !text-[10px]">HULL</span><span className="gb-display font-bold">{run.durability}%</span></div>
           <ConditionBar before={run.durability} />
           <div className="flex justify-between text-[11px]"><span className="gb-label !text-[10px]">CARGO</span><span className={`gb-display ${unsecured > capacity ? 'gb-warn' : ''}`}>{unsecured} / {capacity}</span></div>

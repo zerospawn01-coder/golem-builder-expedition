@@ -29,7 +29,7 @@ function isTyping(target: EventTarget | null) {
  * inside thumb reach on phones and on a screen edge on desktop.
  * Order is consistent: back / secondary on the left, the forward action on the right.
  */
-export function ActionBar({ actions, note }: { actions: BarAction[]; note?: React.ReactNode }) {
+export function ActionBar({ actions, note, hint }: { actions: BarAction[]; note?: React.ReactNode; hint?: React.ReactNode }) {
   const [armed, setArmed] = useState<string | null>(null);
   const timer = useRef<number | undefined>(undefined);
 
@@ -63,7 +63,9 @@ export function ActionBar({ actions, note }: { actions: BarAction[]; note?: Reac
   if (actions.length === 0 && !note) return null;
   return <div className="fixed inset-x-0 bottom-0 z-40 border-t border-[var(--gb-brass-lo)] bg-[#0e0b08]/95 backdrop-blur shadow-[0_-6px_20px_rgba(0,0,0,0.6)]">
     <div className="max-w-3xl mx-auto px-3 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] space-y-2">
-      {note && <div className="text-center text-[12px] gb-warn">{note}</div>}
+      {note
+        ? <div className="text-center text-[12px] gb-warn">{note}</div>
+        : hint && <div className="text-center text-[13px] gb-aether-text" role="status">{hint}</div>}
       <div className="flex gap-2">
         {actions.map((action) => {
           const isArmed = armed === action.id;

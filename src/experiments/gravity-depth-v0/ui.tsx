@@ -151,7 +151,7 @@ export function DepthPips({ current, completed, destroyedAt }: { current?: Gravi
       const style = destroyedAt === depth ? 'bg-[var(--gb-ember)] border-[var(--gb-ember)]' : current === depth ? 'bg-[var(--gb-aether)] border-[var(--gb-aether)] shadow-[0_0_8px_rgba(98,227,209,0.7)]' : done ? 'bg-[var(--gb-brass)] border-[var(--gb-brass)]' : 'bg-transparent border-[var(--gb-brass-lo)]';
       return <span key={depth} className={`w-2.5 h-2.5 rotate-45 border ${style}`} />;
     })}
-    <span className="ml-1 gb-display text-[11px] gb-muted">DEPTH {current ?? 0} / 4</span>
+    <span className="ml-1 gb-display text-[11px] gb-muted whitespace-nowrap">D{current ?? 0}/4</span>
   </div>;
 }
 

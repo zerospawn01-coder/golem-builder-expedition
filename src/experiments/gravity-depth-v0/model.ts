@@ -193,3 +193,22 @@ export function closeGravityRun(state: GravityExperimentState): GravityExperimen
   if (state.run.phase === 'COMPLETE') return { ...state, run: null, selectedCargoIds: [] };
   return state;
 }
+
+/** Default cargo selection on return: prototype materials first, then the rest, greedily within WORK × 2. The player can still toggle every item. */
+export function autoSelectGravityCargo(state: GravityExperimentState): GravityExperimentState {
+  const run = state.run;
+  const unit = state.units.find((candidate) => candidate.id === run?.golemId);
+  if (!run || run.phase !== 'RETURNING' || !unit) return state;
+  const capacity = unit.stats.work * 2;
+  const ordered = [...run.unsecuredCargo].sort((a, b) => Number(!!b.prototypeMaterialId) - Number(!!a.prototypeMaterialId));
+  let load = 0;
+  const selectedCargoIds: string[] = [];
+  for (const item of ordered) {
+    const weight = item.weight * item.count;
+    if (load + weight <= capacity) {
+      selectedCargoIds.push(item.id);
+      load += weight;
+    }
+  }
+  return { ...state, selectedCargoIds };
+}

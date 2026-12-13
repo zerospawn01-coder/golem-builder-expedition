@@ -50,6 +50,7 @@ export interface GravityRunState {
   unsecuredCargo: GravityCargoItem[];
   depthResults: GravityDepthEvaluation[];
   chosenRoute?: GravityRoute;
+  recoveredCargo?: GravityCargoItem[];
   phase: 'IN_PROGRESS' | 'ROUTE_CHOICE' | 'RETURNING' | 'DESTROYED' | 'COMPLETE';
 }
 

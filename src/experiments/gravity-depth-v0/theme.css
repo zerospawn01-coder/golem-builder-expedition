@@ -1,0 +1,228 @@
+/*
+ * GOLEM BUILDER — occult engineering theme (Gravity Depth experiment).
+ * Retro industry × occult science × expedition engineering:
+ * brass frames and rivets, stone and soot, aether-teal rune glow, ember warnings.
+ */
+@import "@fontsource/cinzel/500.css";
+@import "@fontsource/cinzel/700.css";
+@import "@fontsource/shippori-mincho/500.css";
+@import "@fontsource/shippori-mincho/700.css";
+
+@layer components {
+.gb-root {
+  --gb-ink: #0b0907;
+  --gb-panel: #17130e;
+  --gb-panel-2: #1f1912;
+  --gb-brass: #b48a4e;
+  --gb-brass-hi: #e3c58d;
+  --gb-brass-lo: #5e4628;
+  --gb-parch: #ece0c4;
+  --gb-muted: #a3957a;
+  --gb-dim: #6d624f;
+  --gb-aether: #62e3d1;
+  --gb-aether-lo: #1d5f58;
+  --gb-amber: #e8a948;
+  --gb-ember: #e0533a;
+  --gb-blood: #7d160c;
+
+  min-height: 100vh;
+  color: var(--gb-parch);
+  font-family: "Shippori Mincho", "Yu Mincho", "Hiragino Mincho ProN", serif;
+  background-color: var(--gb-ink);
+  background-image:
+    radial-gradient(ellipse at 50% -10%, rgba(98, 227, 209, 0.07), transparent 55%),
+    radial-gradient(ellipse at 50% 120%, rgba(180, 138, 78, 0.08), transparent 60%),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.55 0 0 0 0 0.45 0 0 0 0 0.32 0 0 0 0.09 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+.gb-display {
+  font-family: "Cinzel", "Shippori Mincho", serif;
+  letter-spacing: 0.08em;
+}
+
+.gb-label {
+  font-family: "Cinzel", "Shippori Mincho", serif;
+  font-size: 11px;
+  letter-spacing: 0.18em;
+  color: var(--gb-brass);
+}
+
+.gb-engraved {
+  color: var(--gb-brass-hi);
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.9), 0 0 12px rgba(227, 197, 141, 0.15);
+}
+
+.gb-aether-text {
+  color: var(--gb-aether);
+  text-shadow: 0 0 8px rgba(98, 227, 209, 0.45);
+}
+
+.gb-muted { color: var(--gb-muted); }
+.gb-dim { color: var(--gb-dim); }
+.gb-ok { color: var(--gb-aether); }
+.gb-warn { color: var(--gb-amber); }
+.gb-crit { color: var(--gb-ember); }
+
+/* Brass frame with inset groove and corner rivets */
+.gb-frame {
+  position: relative;
+  background: linear-gradient(180deg, var(--gb-panel-2), var(--gb-panel));
+  border: 1px solid var(--gb-brass-lo);
+  border-radius: 3px;
+  box-shadow:
+    inset 0 0 0 1px rgba(0, 0, 0, 0.7),
+    inset 0 0 0 3px rgba(180, 138, 78, 0.14),
+    inset 0 12px 24px rgba(0, 0, 0, 0.35),
+    0 3px 10px rgba(0, 0, 0, 0.6);
+}
+.gb-frame::before {
+  content: "";
+  position: absolute;
+  inset: 4px;
+  pointer-events: none;
+  background:
+    radial-gradient(circle at 0 0, var(--gb-brass-hi) 0 1.5px, var(--gb-brass-lo) 2px, transparent 3px) top left / 8px 8px no-repeat,
+    radial-gradient(circle at 100% 0, var(--gb-brass-hi) 0 1.5px, var(--gb-brass-lo) 2px, transparent 3px) top right / 8px 8px no-repeat,
+    radial-gradient(circle at 0 100%, var(--gb-brass-hi) 0 1.5px, var(--gb-brass-lo) 2px, transparent 3px) bottom left / 8px 8px no-repeat,
+    radial-gradient(circle at 100% 100%, var(--gb-brass-hi) 0 1.5px, var(--gb-brass-lo) 2px, transparent 3px) bottom right / 8px 8px no-repeat;
+  opacity: 0.85;
+}
+.gb-frame--active {
+  border-color: rgba(98, 227, 209, 0.45);
+  box-shadow:
+    inset 0 0 0 1px rgba(0, 0, 0, 0.7),
+    inset 0 0 0 3px rgba(98, 227, 209, 0.12),
+    inset 0 12px 24px rgba(0, 0, 0, 0.35),
+    0 0 18px rgba(98, 227, 209, 0.12),
+    0 3px 10px rgba(0, 0, 0, 0.6);
+}
+.gb-frame--ember {
+  border-color: rgba(224, 83, 58, 0.6);
+  background: linear-gradient(180deg, #23120d, #160c08);
+  box-shadow:
+    inset 0 0 0 1px rgba(0, 0, 0, 0.7),
+    inset 0 0 0 3px rgba(224, 83, 58, 0.15),
+    0 0 18px rgba(224, 83, 58, 0.15),
+    0 3px 10px rgba(0, 0, 0, 0.6);
+}
+
+/* Ornamental divider: line — diamond — line */
+.gb-divider {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--gb-brass-lo);
+}
+.gb-divider::before,
+.gb-divider::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--gb-brass-lo), transparent);
+}
+
+/* Selectable rune-plate (parts, units, cargo) */
+.gb-chip {
+  border: 1px solid var(--gb-brass-lo);
+  background: linear-gradient(180deg, rgba(40, 32, 22, 0.9), rgba(22, 18, 13, 0.9));
+  color: var(--gb-muted);
+  border-radius: 2px;
+  transition: border-color 0.15s, color 0.15s, box-shadow 0.15s;
+}
+.gb-chip:hover:not(:disabled) { border-color: var(--gb-brass); color: var(--gb-parch); }
+.gb-chip[aria-pressed="true"] {
+  border-color: var(--gb-aether);
+  color: var(--gb-parch);
+  background: linear-gradient(180deg, rgba(29, 95, 88, 0.35), rgba(16, 40, 37, 0.55));
+  box-shadow: 0 0 10px rgba(98, 227, 209, 0.25), inset 0 0 8px rgba(98, 227, 209, 0.12);
+}
+.gb-chip:disabled { opacity: 0.32; cursor: not-allowed; }
+
+/* Command plates */
+.gb-btn {
+  font-family: "Cinzel", "Shippori Mincho", serif;
+  letter-spacing: 0.1em;
+  border-radius: 3px;
+  border: 1px solid;
+  transition: filter 0.15s, box-shadow 0.15s;
+}
+.gb-btn:disabled { opacity: 0.35; cursor: not-allowed; filter: grayscale(0.6); }
+.gb-btn--primary {
+  color: #1d140a;
+  border-color: #f0d7a3;
+  background: linear-gradient(180deg, #f0d49c 0%, #c99a57 45%, #8e652f 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 245, 220, 0.7), inset 0 -2px 0 rgba(60, 38, 12, 0.5), 0 0 14px rgba(227, 197, 141, 0.2);
+  text-shadow: 0 1px 0 rgba(255, 240, 210, 0.5);
+}
+.gb-btn--primary:hover:not(:disabled) { filter: brightness(1.08); }
+.gb-btn--danger {
+  color: #fbe8d6;
+  border-color: #f08a70;
+  background: linear-gradient(180deg, #c23a22 0%, #8a1d10 60%, #5c0f07 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 200, 180, 0.45), 0 0 18px rgba(224, 83, 58, 0.35);
+  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.6);
+}
+.gb-btn--danger:hover:not(:disabled) { filter: brightness(1.1); }
+.gb-btn--secondary {
+  color: var(--gb-parch);
+  border-color: var(--gb-brass-lo);
+  background: linear-gradient(180deg, #2b241b, #17130e);
+  box-shadow: inset 0 1px 0 rgba(227, 197, 141, 0.12), inset 0 0 0 2px rgba(0, 0, 0, 0.4);
+}
+.gb-btn--secondary:hover:not(:disabled) { border-color: var(--gb-brass); }
+.gb-btn--quiet {
+  color: var(--gb-muted);
+  border-color: rgba(94, 70, 40, 0.6);
+  background: rgba(20, 16, 12, 0.6);
+}
+.gb-btn--quiet:hover:not(:disabled) { color: var(--gb-parch); border-color: var(--gb-brass); }
+
+/* Segmented gauge */
+.gb-gauge {
+  position: relative;
+  height: 10px;
+  border: 1px solid var(--gb-brass-lo);
+  background: #0d0a07;
+  border-radius: 1px;
+  overflow: hidden;
+}
+.gb-gauge > span {
+  position: absolute;
+  inset-block: 1px;
+  left: 1px;
+  -webkit-mask: repeating-linear-gradient(90deg, #000 0 6px, transparent 6px 8px);
+  mask: repeating-linear-gradient(90deg, #000 0 6px, transparent 6px 8px);
+}
+.gb-gauge .gb-fill-ok { background: linear-gradient(180deg, #8ff3e4, #2fa898); box-shadow: 0 0 6px rgba(98, 227, 209, 0.6); }
+.gb-gauge .gb-fill-warn { background: linear-gradient(180deg, #ffd38a, #c0802a); }
+.gb-gauge .gb-fill-crit { background: linear-gradient(180deg, #ff8f74, #b52a16); }
+.gb-gauge .gb-fill-loss { background: rgba(224, 83, 58, 0.35); }
+
+.gb-kbd {
+  font-family: ui-monospace, monospace;
+  font-size: 10px;
+  padding: 0 4px;
+  border: 1px solid currentColor;
+  border-radius: 2px;
+  opacity: 0.55;
+}
+
+.gb-input {
+  width: 100%;
+  background: #0f0c09;
+  border: 1px solid var(--gb-brass-lo);
+  color: var(--gb-parch);
+  border-radius: 2px;
+}
+.gb-input:focus { outline: none; border-color: var(--gb-aether); box-shadow: 0 0 8px rgba(98, 227, 209, 0.25); }
+
+}
+
+@keyframes gb-spin { to { transform: rotate(360deg); } }
+@keyframes gb-pulse { 50% { opacity: 0.55; } }
+.gb-spin-slow { animation: gb-spin 60s linear infinite; transform-origin: center; }
+.gb-spin-rev { animation: gb-spin 90s linear infinite reverse; transform-origin: center; }
+.gb-pulse { animation: gb-pulse 2.4s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .gb-spin-slow, .gb-spin-rev, .gb-pulse { animation: none; }
+}

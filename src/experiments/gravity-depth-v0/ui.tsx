@@ -83,8 +83,8 @@ export function Sigil({ size = 120, className = '', spin = true, opacity = 1 }: 
   </svg>;
 }
 
-export const Card: React.FC<{ children: React.ReactNode; className?: string; tone?: 'default' | 'active' | 'ember' }> = ({ children, className = '', tone = 'default' }) => (
-  <section className={`gb-frame ${tone === 'active' ? 'gb-frame--active' : tone === 'ember' ? 'gb-frame--ember' : ''} ${className}`}>{children}</section>
+export const Card: React.FC<{ children: React.ReactNode; className?: string; tone?: 'default' | 'active' | 'ember'; tut?: string }> = ({ children, className = '', tone = 'default', tut }) => (
+  <section data-tut={tut} className={`gb-frame ${tone === 'active' ? 'gb-frame--active' : tone === 'ember' ? 'gb-frame--ember' : ''} ${className}`}>{children}</section>
 );
 
 export function Label({ children, className = '' }: { children: React.ReactNode; className?: string }) {

@@ -70,13 +70,13 @@ export function FoundryView({ state, build, setBuild, onUnpin, onDeleteBlueprint
   const knownAny = state.knownMaterials.length > 0;
   return <div className="flex flex-col md:grid md:grid-cols-[1fr_300px] gap-4 md:items-start">
     <Card className="p-5 space-y-5 order-2 md:order-none">
-      <div className="space-y-2"><Label>FRAME · 機体骨格</Label><div className="flex flex-wrap gap-2">
+      <div className="space-y-2" data-tut="frame"><Label>FRAME · 機体骨格</Label><div className="flex flex-wrap gap-2">
         {ALL_BUILD_PARTS.bodies.map((id: BodyType) => <Chip key={id} selected={build.body === id} count={state.inventory.body[id]} onClick={() => setBuild({ ...build, body: id })}>{BODIES[id].name}</Chip>)}
       </div></div>
-      <div className="space-y-2"><Label>REACTOR · 駆動炉心</Label><div className="flex flex-wrap gap-2">
+      <div className="space-y-2" data-tut="core"><Label>REACTOR · 駆動炉心</Label><div className="flex flex-wrap gap-2">
         {ALL_BUILD_PARTS.cores.map((id: CoreType) => <Chip key={id} selected={build.core === id} count={state.inventory.core[id]} onClick={() => setBuild({ ...build, core: id })}>{CORES[id].name}</Chip>)}
       </div></div>
-      <div className="space-y-2"><Label>CONTROL SIGIL · 制御刻印</Label><div className="flex flex-wrap gap-2">
+      <div className="space-y-2" data-tut="sigil"><Label>CONTROL SIGIL · 制御刻印</Label><div className="flex flex-wrap gap-2">
         {ALL_BUILD_PARTS.runes.map((id: RuneType) => <Chip key={id} selected={build.rune === id} count={state.inventory.rune[id]} onClick={() => setBuild({ ...build, rune: id })}>{RUNES[id].name}</Chip>)}
       </div></div>
       {knownAny && <div className="space-y-2"><Label>PROTOTYPE MATERIAL · 試験材料</Label><div className="flex flex-wrap gap-2">
@@ -102,7 +102,7 @@ export function FoundryView({ state, build, setBuild, onUnpin, onDeleteBlueprint
       </div>}
     </Card>
 
-    <Card className="p-3 md:p-5 space-y-2 md:space-y-3 order-1 md:order-none sticky top-[65px] z-30 md:top-20" tone="active">
+    <Card tut="preview" className="p-3 md:p-5 space-y-2 md:space-y-3 order-1 md:order-none sticky top-[65px] z-30 md:top-20" tone="active">
       <div className="text-center space-y-1">
         <Label className="hidden md:block">DESIGN FORM · 設計中</Label>
         <div className="md:text-lg font-bold gb-engraved">{unitDisplayName(preview)}</div>
@@ -128,7 +128,7 @@ export function ZoneView({ state, unit, onSelect }: { state: GravityExperimentSt
   const depthOne = evaluateGravityDepth(1, snapshotUnit(unit));
   return <div className="max-w-2xl mx-auto space-y-4">
     <Card className="p-5 space-y-4" tone="active">
-      <div className="space-y-2"><Label>DEPLOYMENT UNIT · 出撃機</Label><UnitPicker state={state} onSelect={onSelect} /></div>
+      <div className="space-y-2" data-tut="units"><Label>DEPLOYMENT UNIT · 出撃機</Label><UnitPicker state={state} onSelect={onSelect} /></div>
       <div className="flex items-center gap-4">
         <div className="hidden sm:block shrink-0"><GolemSeal unit={unit} state={unit.durability <= 0 ? 'damaged' : 'idle'} /></div>
         <div className="flex-1 space-y-2">
@@ -219,7 +219,7 @@ export function RunView({ state, unit, memo, setMemo, onToggleCargo, onHypothesi
   if (run.phase === 'IN_PROGRESS') {
     const nextDepth = (run.currentDepth + 1) as GravityDepth;
     const next = evaluateGravityDepth(nextDepth, snapshotUnit(unit, run.durability));
-    body = <Card className="p-5 space-y-4" tone={next.destroyed ? 'ember' : 'active'}>
+    body = <Card tut="forecast" className="p-5 space-y-4" tone={next.destroyed ? 'ember' : 'active'}>
       {lastLine}
       <Divider />
       <div className="space-y-3">
@@ -233,7 +233,7 @@ export function RunView({ state, unit, memo, setMemo, onToggleCargo, onHypothesi
   } else if (run.phase === 'ROUTE_CHOICE') {
     body = <div className="space-y-3">
       <Card className="px-5 py-3">{lastLine}</Card>
-      <div className="grid sm:grid-cols-2 gap-3">
+      <div className="grid sm:grid-cols-2 gap-3" data-tut="routes">
         {(['POWER', 'WORK'] as GravityRoute[]).map((route, index) => {
           const evaluation = evaluateGravityDepth(3, snapshotUnit(unit, run.durability), route);
           const needs = route === 'POWER' ? [['POWER', unit.stats.power, 10]] as const : [['WORK', unit.stats.work, 9], ['MOBILITY', unit.stats.mobility, 6]] as const;
@@ -251,7 +251,7 @@ export function RunView({ state, unit, memo, setMemo, onToggleCargo, onHypothesi
       <Card className="px-5 py-2">{memoField}</Card>
     </div>;
   } else if (run.phase === 'RETURNING') {
-    body = <Card className="p-5 space-y-3" tone="active">
+    body = <Card tut="cargo" className="p-5 space-y-3" tone="active">
       <div className="flex items-baseline justify-between"><Label>RECOVERY · 持ち帰る貨物</Label><span className={`gb-display text-sm ${selectedWeight > 0 ? 'gb-aether-text' : 'gb-muted'}`}>{selectedWeight} / {capacity}</span></div>
       <div className="space-y-2">
         {run.unsecuredCargo.map((item) => {
@@ -266,14 +266,14 @@ export function RunView({ state, unit, memo, setMemo, onToggleCargo, onHypothesi
       </div>
     </Card>;
   } else if (destroyed) {
-    body = <Card className="p-5 space-y-3" tone="ember">
+    body = <Card tut="report" className="p-5 space-y-3" tone="ember">
       <div className="text-xl font-bold text-[#ffc9b8]">大破 <span className="gb-display text-sm ml-2">D{last.depth} {DEPTH_INFO[last.depth].ja}</span></div>
       <div className="text-[13px] text-[#ffc9b8]/80">刻印の反応途絶。未確定貨物はすべて失われた。</div>
       <SourceChips evaluation={last} />
     </Card>;
   } else {
     const recovered = run.recoveredCargo ?? [];
-    body = <Card className="p-5 space-y-3" tone="active">
+    body = <Card tut="report" className="p-5 space-y-3" tone="active">
       <div className="flex items-baseline justify-between"><span className="text-lg font-bold gb-engraved">帰還報告 <span className="gb-display text-sm ml-1">D{run.currentDepth}{run.chosenRoute ? ` · ${run.chosenRoute}` : ''}</span></span><span className="text-sm gb-muted">耐久 {run.durability}%</span></div>
       <Divider />
       {recovered.length === 0 ? <div className="text-sm gb-dim">回収資材なし</div> : <ul className="space-y-2">

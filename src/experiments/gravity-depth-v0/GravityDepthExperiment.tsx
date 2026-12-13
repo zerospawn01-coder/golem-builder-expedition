@@ -29,7 +29,7 @@ import type { GravityDepth, GravityExperimentState, GravityRoute } from './types
 import { ActionBar, type BarAction } from './ActionBar';
 import { FoundryView, RunView, StorageView, ZoneView } from './views';
 import { type GravityTab, Sigil } from './ui';
-import { TutorialIntro, useGuide } from './Tutorial';
+import { TutorialCoach, useTutorial } from './Tutorial';
 
 const TABS: Array<{ id: GravityTab; label: string; hotkey: string }> = [
   { id: 'foundry', label: '工廠', hotkey: 'q' },
@@ -72,7 +72,7 @@ function Header({ state, tab, setTab, onReset, onHelp }: { state: GravityExperim
         </div>
       </div>
       <nav className="flex gap-1 p-1 rounded-[3px] border border-[var(--gb-brass-lo)] bg-[#0b0907]">
-        {TABS.map((item) => <button key={item.id} type="button" aria-pressed={tab === item.id} disabled={runActive && item.id !== 'zone'} onClick={() => setTab(item.id)}
+        {TABS.map((item) => <button key={item.id} data-tut={`tab-${item.id}`} type="button" aria-pressed={tab === item.id} disabled={runActive && item.id !== 'zone'} onClick={() => setTab(item.id)}
           className={`gb-btn min-h-10 px-3 sm:px-4 text-xs font-bold whitespace-nowrap ${tab === item.id ? 'gb-btn--primary' : 'gb-btn--quiet border-transparent'}`}>
           {item.label}<kbd className="hidden lg:inline ml-1.5 gb-kbd">{item.hotkey.toUpperCase()}</kbd>
         </button>)}
@@ -97,8 +97,7 @@ export default function GravityDepthExperiment() {
   const [tab, setTab] = useState<GravityTab>(() => (state.run ? 'zone' : 'foundry'));
   const [build, setBuild] = useState<GravityBuildSelection>({ body: 'wood', core: 'wind', rune: 'speed' });
   const [memo, setMemo] = useState('');
-  const [guide, setGuide] = useGuide();
-  const [showIntro, setShowIntro] = useState(() => !guide.introSeen);
+  const { tutorial, setTutorial, start: startTutorial, finish: finishTutorial } = useTutorial(state.units.length);
 
   useEffect(() => saveGravityState(safeGravityStorage, state), [state]);
   useEffect(() => { if (state.run) setTab('zone'); }, [state.run]);
@@ -122,30 +121,25 @@ export default function GravityDepthExperiment() {
 
   let actions: BarAction[] = [];
   let note: React.ReactNode;
-  let hint: string | undefined;
   if (run && runUnit) {
     const returnAction: BarAction = { id: 'return', label: '帰還', hotkey: 'r', tone: 'secondary', onClick: () => decide('RETURN', beginGravityReturn) };
     if (run.phase === 'IN_PROGRESS') {
       const nextDepth = (run.currentDepth + 1) as GravityDepth;
       const critical = evaluateGravityDepth(nextDepth, snapshotUnit(runUnit, run.durability)).destroyed;
-      hint = '予測損傷を見て判断 — 続行で深く／帰還で素材を持ち帰る';
       actions = [returnAction, {
         id: 'continue', label: `D${nextDepth}へ続行`, hotkey: 'c', tone: critical ? 'danger' : 'primary',
         confirm: critical ? 'もう一度押して続行' : undefined,
         onClick: () => decide('CONTINUE', (previous) => advanceGravityRun(previous, nextDepth)),
       }];
     } else if (run.phase === 'ROUTE_CHOICE') {
-      hint = '深度3の経路を選ぶ — カードの予測損傷を比べる';
       actions = [returnAction, ...(['POWER', 'WORK'] as GravityRoute[]).map((route, index): BarAction => {
         const critical = evaluateGravityDepth(3, snapshotUnit(runUnit, run.durability), route).destroyed;
         return { id: route, label: route, hotkey: String(index + 1), tone: critical ? 'danger' : 'primary', confirm: critical ? 'もう一度押す' : undefined, onClick: () => decide(route, (previous) => advanceGravityRun(previous, 3, route)) };
       })];
     } else if (run.phase === 'RETURNING') {
-      hint = '持ち帰る素材を選び「回収して帰還」';
       actions = [{ id: 'recover', label: '回収して帰還', hotkey: 'Enter', tone: 'primary', onClick: () => setState(recoverGravityCargo) }];
     } else {
-      hint = '結果を確かめて「工廠へ戻る」';
-      actions = [{ id: 'close', label: '工廠へ戻る', hotkey: 'Enter', tone: 'primary', onClick: () => { setState(closeGravityRun); setGuide((previous) => ({ ...previous, firstRunDone: true })); setTab('foundry'); window.scrollTo({ top: 0 }); } }];
+      actions = [{ id: 'close', label: '工廠へ戻る', hotkey: 'Enter', tone: 'primary', onClick: () => { setState(closeGravityRun); setTab('foundry'); window.scrollTo({ top: 0 }); } }];
     }
   } else if (tab === 'foundry') {
     const blocker = getGravityFabricationBlocker(state, build);
@@ -155,28 +149,24 @@ export default function GravityDepthExperiment() {
       blocker === 'NO_ACTION' ? nextDay : { id: 'fabricate', label: '製造', hotkey: 'f', tone: 'primary', disabled: !!blocker, onClick: () => setState((previous) => fabricateGravityUnit(previous, build)) },
     ];
     if (blocker && blocker !== 'NO_ACTION') note = BLOCKER_TEXT[blocker];
-    hint = blocker === 'NO_ACTION' ? 'ACTIONを使い切った —「次の日へ」で回復' : '骨格・炉心・刻印を選んで「製造」→ 上の「派遣」へ';
   } else if (tab === 'zone') {
-    hint = state.actionsLeft <= 0 ? 'ACTIONを使い切った —「次の日へ」で回復' : 'ゴーレムを選んで「派遣する」';
     if (state.actionsLeft <= 0) actions = [nextDay];
     else {
       actions = [{ id: 'deploy', label: '派遣する', hotkey: 'd', tone: 'primary', disabled: activeUnit.durability <= 0, onClick: () => setState((previous) => startGravityRun(previous)) }];
       if (activeUnit.durability <= 0) note = 'このUNITは大破している — 保管で修復';
     }
   } else {
-    hint = '大破したゴーレムは修復できる。準備ができたら「派遣へ」';
     actions = state.actionsLeft <= 0 ? [nextDay] : [{ id: 'to-zone', label: '派遣へ', hotkey: 'd', tone: 'primary', onClick: () => setTab('zone') }];
   }
 
   const resetExperiment = () => {
     safeGravityStorage.removeItem(GRAVITY_STATE_KEY);
     setState(createInitialGravityState());
-    setGuide((previous) => ({ ...previous, firstRunDone: false }));
     setTab('foundry');
   };
 
   return <div className="gb-root">
-    <Header state={state} tab={tab} setTab={setTab} onReset={resetExperiment} onHelp={() => setShowIntro(true)} />
+    <Header state={state} tab={tab} setTab={setTab} onReset={resetExperiment} onHelp={startTutorial} />
     <main className="max-w-5xl mx-auto px-3 pt-4 pb-40">
       {run && runUnit
         ? <RunView state={state} unit={runUnit} memo={memo} setMemo={setMemo}
@@ -196,7 +186,7 @@ export default function GravityDepthExperiment() {
                   return unit ? disassembleGravityUnit(previous, unit) : previous;
                 })} />}
     </main>
-    <ActionBar actions={actions} note={note} hint={guide.firstRunDone ? undefined : hint} />
-    {showIntro && <TutorialIntro onClose={() => { setShowIntro(false); setGuide((previous) => ({ ...previous, introSeen: true })); }} />}
+    <ActionBar actions={actions} note={note} />
+    {tutorial.active && <TutorialCoach tutorial={tutorial} setTutorial={setTutorial} finish={finishTutorial} context={{ state, tab, build }} />}
   </div>;
 }

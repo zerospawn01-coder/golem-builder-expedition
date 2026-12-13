@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { RotateCcw, Shield } from 'lucide-react';
+import { RotateCcw } from 'lucide-react';
+import './theme.css';
 import { evaluateGravityDepth, snapshotUnit } from './engine';
 import { createInitialGravityState, GRAVITY_STATE_KEY, loadGravityState, saveGravityState } from './state';
 import {
@@ -27,7 +28,7 @@ import {
 import type { GravityDepth, GravityExperimentState, GravityRoute } from './types';
 import { ActionBar, type BarAction } from './ActionBar';
 import { FoundryView, RunView, StorageView, ZoneView } from './views';
-import { type GravityTab, ZONE_LABEL } from './ui';
+import { type GravityTab, Sigil } from './ui';
 
 const TABS: Array<{ id: GravityTab; label: string; hotkey: string }> = [
   { id: 'foundry', label: '工廠', hotkey: 'q' },
@@ -58,30 +59,32 @@ function Header({ state, tab, setTab, onReset }: { state: GravityExperimentState
     return () => window.removeEventListener('keydown', onKey);
   }, [runActive, setTab]);
 
-  return <header className="sticky top-0 z-40 bg-[#15181C]/95 backdrop-blur border-b border-[#2D3135]">
-    <div className="h-0.5 bg-rose-600/70" title="EXPERIMENT: GRAVITY_DEPTH_V0 · NON-CANONICAL / SAVE ISOLATED" />
-    <div className="max-w-5xl mx-auto px-3 h-14 flex items-center justify-between gap-3">
-      <div className="flex items-center gap-2 min-w-0">
-        <div className="w-6 h-6 rounded-xs bg-amber-500 rotate-45 flex items-center justify-center shrink-0"><Shield className="w-3 h-3 text-black -rotate-45 stroke-[2.5]" /></div>
-        <div className="font-mono leading-tight min-w-0">
-          <div className="text-xs font-bold text-[#E0E2E4] whitespace-nowrap">G-01<span className="hidden sm:inline">{ZONE_LABEL.slice(4)}</span></div>
-          <div className="text-[9px] text-rose-400 tracking-widest whitespace-nowrap">EXPERIMENT<span className="hidden sm:inline"> · SAVE ISOLATED</span></div>
+  return <header className="sticky top-0 z-40 bg-[#0e0b08]/95 backdrop-blur border-b border-[var(--gb-brass-lo)] shadow-[0_6px_20px_rgba(0,0,0,0.6)]">
+    <div className="max-w-5xl mx-auto px-3 h-16 flex items-center justify-between gap-3">
+      <div className="flex items-center gap-2.5 min-w-0">
+        <div className="relative w-10 h-10 shrink-0 rounded-full border border-[var(--gb-brass)] bg-[radial-gradient(circle,#221a10,#0e0b08)] shadow-[inset_0_0_0_2px_rgba(0,0,0,0.6),0_0_10px_rgba(227,197,141,0.15)] flex items-center justify-center">
+          <Sigil size={34} opacity={0.9} />
+        </div>
+        <div className="leading-tight min-w-0">
+          <div className="hidden sm:block gb-display text-base font-bold gb-engraved whitespace-nowrap">GOLEM BUILDER</div>
+          <div className="text-[10px] whitespace-nowrap flex flex-col sm:block"><span className="gb-aether-text">G-01</span><span className="hidden sm:inline gb-muted"> 重力異常区域</span><span className="gb-crit gb-display ml-1.5 text-[9px] tracking-widest sm:ml-1.5 !ml-0 sm:!ml-1.5" title="EXPERIMENT: GRAVITY_DEPTH_V0 · NON-CANONICAL / SAVE ISOLATED">EXP<span className="hidden sm:inline">ERIMENT</span></span></div>
         </div>
       </div>
-      <nav className="flex bg-[#0F1113] p-0.5 rounded-sm border border-[#2D3135]">
-        {TABS.map((item) => <button key={item.id} type="button" disabled={runActive && item.id !== 'zone'} onClick={() => setTab(item.id)}
-          className={`min-h-10 px-3 sm:px-4 rounded-xs font-mono text-xs font-bold whitespace-nowrap transition-colors disabled:opacity-25 ${tab === item.id ? 'bg-amber-500 text-black' : 'text-[#8A8F98] hover:text-[#E0E2E4]'}`}>
-          {item.label}<kbd className="hidden lg:inline ml-1.5 text-[9px] font-normal opacity-50">{item.hotkey.toUpperCase()}</kbd>
+      <nav className="flex gap-1 p-1 rounded-[3px] border border-[var(--gb-brass-lo)] bg-[#0b0907]">
+        {TABS.map((item) => <button key={item.id} type="button" aria-pressed={tab === item.id} disabled={runActive && item.id !== 'zone'} onClick={() => setTab(item.id)}
+          className={`gb-btn min-h-10 px-3 sm:px-4 text-xs font-bold whitespace-nowrap ${tab === item.id ? 'gb-btn--primary' : 'gb-btn--quiet border-transparent'}`}>
+          {item.label}<kbd className="hidden lg:inline ml-1.5 gb-kbd">{item.hotkey.toUpperCase()}</kbd>
         </button>)}
       </nav>
-      <div className="flex items-center gap-3 font-mono">
-        <div className="text-right leading-tight">
-          <div className="text-[10px] text-[#8A8F98] whitespace-nowrap">DAY {state.day}</div>
-          <div className="flex gap-1 justify-end mt-0.5" aria-label={`ACTION ${state.actionsLeft}/3`}>{[0, 1, 2].map((index) => <span key={index} className={`w-2 h-2 rotate-45 ${index < state.actionsLeft ? 'bg-amber-400' : 'bg-[#2D3135]'}`} />)}</div>
+      <div className="flex items-center gap-2">
+        <div className="hidden sm:flex items-stretch border border-[var(--gb-brass-lo)] rounded-[3px] divide-x divide-[var(--gb-brass-lo)] bg-[#0b0907]">
+          <div className="px-2.5 py-1 text-center"><div className="gb-label !text-[9px]">DAY</div><div className="gb-display text-sm font-bold gb-engraved">{String(state.day).padStart(2, '0')}</div></div>
+          <div className="px-2.5 py-1 text-center"><div className="gb-label !text-[9px]">ACTION</div><div className="flex gap-1 justify-center mt-1" aria-label={`ACTION ${state.actionsLeft}/3`}>{[0, 1, 2].map((index) => <span key={index} className={`w-2 h-2 rotate-45 border ${index < state.actionsLeft ? 'bg-[var(--gb-aether)] border-[var(--gb-aether)] shadow-[0_0_5px_rgba(98,227,209,0.8)]' : 'border-[var(--gb-brass-lo)]'}`} />)}</div></div>
         </div>
+        <div className="sm:hidden flex gap-1" aria-label={`DAY ${state.day} ACTION ${state.actionsLeft}/3`}>{[0, 1, 2].map((index) => <span key={index} className={`w-2 h-2 rotate-45 border ${index < state.actionsLeft ? 'bg-[var(--gb-aether)] border-[var(--gb-aether)]' : 'border-[var(--gb-brass-lo)]'}`} />)}</div>
         {confirmReset
-          ? <button type="button" className="min-h-10 px-2 rounded-xs bg-rose-600 text-white text-[10px]" onClick={() => { onReset(); setConfirmReset(false); }} onBlur={() => setConfirmReset(false)}>初期化</button>
-          : <button type="button" aria-label="実験データを初期化" className="min-h-10 px-2 text-[#4B5058] hover:text-[#B8BDC4]" onClick={() => setConfirmReset(true)}><RotateCcw className="w-3.5 h-3.5" /></button>}
+          ? <button type="button" className="gb-btn gb-btn--danger min-h-10 px-2 text-[10px]" onClick={() => { onReset(); setConfirmReset(false); }} onBlur={() => setConfirmReset(false)}>初期化</button>
+          : <button type="button" aria-label="実験データを初期化" className="min-h-10 px-1.5 gb-dim hover:text-[var(--gb-parch)]" onClick={() => setConfirmReset(true)}><RotateCcw className="w-3.5 h-3.5" /></button>}
       </div>
     </div>
   </header>;
@@ -159,7 +162,7 @@ export default function GravityDepthExperiment() {
     setTab('foundry');
   };
 
-  return <div className="min-h-screen bg-[#0F1113] text-[#E0E2E4]">
+  return <div className="gb-root">
     <Header state={state} tab={tab} setTab={setTab} onReset={resetExperiment} />
     <main className="max-w-5xl mx-auto px-3 pt-4 pb-40">
       {run && runUnit

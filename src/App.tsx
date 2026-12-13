@@ -19,7 +19,7 @@ import {
   getGolemTraits,
   generateGolemName,
 } from './data/gameData';
-import GravityDepthExperiment from './experiments/gravity-depth-v0/GravityDepthExperiment';
+const GravityDepthExperiment = React.lazy(() => import('./experiments/gravity-depth-v0/GravityDepthExperiment'));
 import { fabricateGolem } from './domain/fabrication';
 import {
   EMPTY_BLUEPRINT_LIBRARY,
@@ -46,7 +46,7 @@ function createTelemetryId(prefix: string): string {
 
 export default function App() {
   if (new URLSearchParams(window.location.search).get('experiment') === 'GRAVITY_DEPTH_V0') {
-    return <GravityDepthExperiment />;
+    return <React.Suspense fallback={<div className="min-h-screen bg-[#0b0907]" />}><GravityDepthExperiment /></React.Suspense>;
   }
   return <CanonicalApp />;
 }

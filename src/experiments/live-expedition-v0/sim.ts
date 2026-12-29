@@ -61,7 +61,17 @@ export interface Trip {
   recalled?: boolean;
   rockTimer: number;
   rock?: { x: number; t: number };
-  toll: { kneel: number; kneelHits: number; rock: number; rockHits: number; wear: number };
+  toll: { kneel: number; kneelHits: number; rock: number; rockHits: number; wear: number; heat?: number };
+  /** Seconds spent breaking through the rubble. */
+  breaking?: number;
+}
+
+/** How one particular heart behaves at work. Factors of 1 (or 0 for drag, lift and mend) change nothing. */
+export interface Made {
+  stats: GolemStats;
+  wear: number; poise: number; shock: number; burst: number; drag: number; lift: number; mend: number;
+  surge?: { seconds: number; by: number };
+  heat?: { after: number; rate: number };
 }
 
 export interface LiveGolem {
@@ -74,8 +84,8 @@ export interface LiveGolem {
   orders: Orders;
   forging?: number;
   trip?: Trip;
-  /** Set for golems shaped by hand in the workshop; replaces everything otherwise read from the part names. */
-  made?: { stats: GolemStats; mass: number; haul: number; mend: number; lift: number };
+  /** Set for golems from WORKSHOP_V0, whose hearts differ from one another. */
+  made?: Made;
 }
 
 export interface Wreck { id: string; x: number; body: BodyType; core: CoreType; rune: RuneType; cargo: Ore[] }
@@ -89,6 +99,8 @@ export interface Report {
   fn: number;
   cargo: Ore[];
   toll: Trip['toll'];
+  time?: number;
+  breaking?: number;
 }
 
 export interface World {
@@ -135,7 +147,8 @@ export const rockDamage = (stats: GolemStats) => Math.max(3, 20 - 1.2 * stats.ar
 /** Digging itself wears the working parts; a strong golem bites cleanly. */
 export const digWear = (stats: GolemStats, layer: Layer) => [1.2, 3.2, 6.5][layer - 1] * Math.max(0.35, 1.35 - 0.08 * stats.power);
 export const burdenOf = (body: BodyType, cargoWeight: number) => BODY_MASS[body] + cargoWeight * 0.25;
-const burden = (golem: LiveGolem, cargoWeight: number) => (golem.made ? (golem.made.mass + cargoWeight * golem.made.haul) * (1 - golem.made.lift) : burdenOf(golem.body, cargoWeight));
+const burden = (golem: LiveGolem, cargoWeight: number) => burdenOf(golem.body, cargoWeight) * (1 - (golem.made?.lift ?? 0));
+const surgeOf = (golem: LiveGolem, trip: Trip) => (golem.made?.surge && trip.time < golem.made.surge.seconds ? golem.made.surge.by : 1);
 export const frameAvailable = (world: World, body: BodyType) => body === 'clay' || world.stock[body] >= FRAME_COST;
 
 function random(world: World) {
@@ -214,10 +227,15 @@ function tickTrip(world: World, golem: LiveGolem, trip: Trip, emit: (event: SimE
   trip.modeTime += STEP;
 
   // Slow influences: the deep wears runes down, a regeneration sigil mends them.
-  const drain = layerAt(trip.x) === 3 ? 0.35 : layerAt(trip.x) === 2 ? 0.08 : 0;
+  const wearing = golem.made?.wear ?? 1;
+  const drain = (layerAt(trip.x) === 3 ? 0.35 : layerAt(trip.x) === 2 ? 0.08 : 0) * wearing;
   golem.fn -= drain * STEP;
   trip.toll.wear += drain * STEP;
-  if (golem.made) golem.fn = Math.min(100, golem.fn + golem.made.mend * STEP);
+  if (golem.made) {
+    golem.fn = Math.min(100, golem.fn + golem.made.mend * STEP);
+    const { heat } = golem.made;
+    if (heat && trip.time > heat.after) { golem.fn -= heat.rate * STEP; trip.toll.heat = (trip.toll.heat ?? 0) + heat.rate * STEP; }
+  }
   else if (golem.rune === 'regen') golem.fn = Math.min(100, golem.fn + 0.45 * STEP);
 
   tickRock(world, golem, trip, stats, emit);
@@ -235,7 +253,7 @@ function tickTrip(world: World, golem: LiveGolem, trip: Trip, emit: (event: SimE
   if (gravity) {
     trip.strain += (gravity * burden(golem, weight) * 0.13 - 0.08) * STEP * (trip.mode === 'walk' ? 1 : 0.6);
     if (trip.strain >= 1) {
-      const damage = 2 + 1.15 * burden(golem, weight);
+      const damage = (2 + 1.15 * burden(golem, weight)) * (golem.made?.poise ?? 1);
       trip.strain = 0;
       golem.fn -= damage;
       trip.toll.kneel += damage;
@@ -251,11 +269,12 @@ function tickTrip(world: World, golem: LiveGolem, trip: Trip, emit: (event: SimE
 
   if (trip.mode === 'break') {
     trip.work += STEP;
+    if (golem.made) trip.breaking = (trip.breaking ?? 0) + STEP;
     if (trip.work >= 0.8) {
       trip.work = 0;
-      world.rubble = Math.max(0, world.rubble - stats.power * 1.1);
-      golem.fn -= 0.6;
-      trip.toll.wear += 0.6;
+      world.rubble = Math.max(0, world.rubble - stats.power * 1.1 * (golem.made?.burst ?? 1) * surgeOf(golem, trip));
+      golem.fn -= 0.6 * wearing;
+      trip.toll.wear += 0.6 * wearing;
       emit({ kind: 'crash', x: RUBBLE_X });
       if (world.rubble === 0) { setMode(trip, 'walk'); emit({ kind: 'open', x: RUBBLE_X }); }
     }
@@ -263,7 +282,7 @@ function tickTrip(world: World, golem: LiveGolem, trip: Trip, emit: (event: SimE
   }
 
   // Walking.
-  const next = trip.x + trip.dir * speedOf(stats, golem.fn, weight / capacity, gravity) * STEP;
+  const next = trip.x + trip.dir * speedOf(stats, golem.fn, weight / capacity, gravity) * (1 - (golem.made?.drag ?? 0) * (weight / capacity)) * STEP;
   if (trip.dir === 1) {
     if (world.rubble > 0 && next >= RUBBLE_X - 1.6 && trip.x < RUBBLE_X) { trip.work = 0; setMode(trip, 'break'); return; }
     const stop = nextStop(world, golem, trip, capacity);
@@ -292,7 +311,7 @@ function tickDig(world: World, golem: LiveGolem, trip: Trip, stats: GolemStats, 
   const free = capacityOf(stats) - weightOf(trip.cargo);
   if (!ore || left <= 0 || ORE_WEIGHT[ore] > free) { trip.digging = undefined; setMode(trip, 'walk'); return; }
 
-  const seconds = vein ? (3.4 / (0.4 + 0.12 * stats.work)) * (ore === 'crystal' ? 1.5 : 1) : 0.7;
+  const seconds = vein ? (3.4 / (0.4 + 0.12 * stats.work)) * (ore === 'crystal' ? 1.5 : 1) / surgeOf(golem, trip) : 0.7;
   const before = Math.floor(trip.work * 4);
   trip.work += (STEP / seconds) * (0.4 + 0.6 * (golem.fn / 100));
   if (Math.floor(trip.work * 4) !== before) emit({ kind: 'strike', x: trip.x });
@@ -300,7 +319,7 @@ function tickDig(world: World, golem: LiveGolem, trip: Trip, stats: GolemStats, 
 
   trip.work = 0;
   if (vein) {
-    const wear = digWear(stats, vein.layer);
+    const wear = digWear(stats, vein.layer) * (golem.made?.wear ?? 1);
     golem.fn -= wear;
     trip.toll.wear += wear;
   }
@@ -317,7 +336,7 @@ function tickRock(world: World, golem: LiveGolem, trip: Trip, stats: GolemStats,
     if (trip.rock.t > 0) return;
     const hit = Math.abs(trip.rock.x - trip.x) < 1.3;
     if (hit) {
-      const damage = rockDamage(stats);
+      const damage = rockDamage(stats) * (golem.made?.shock ?? 1);
       golem.fn -= damage;
       trip.toll.rock += damage;
       trip.toll.rockHits += 1;
@@ -337,7 +356,7 @@ function tickRock(world: World, golem: LiveGolem, trip: Trip, stats: GolemStats,
 }
 
 function finishReport(golem: LiveGolem, trip: Trip, lost: boolean): Report {
-  return { golemId: golem.id, body: golem.body, lost, reason: trip.reason, x: trip.x, fn: Math.max(0, golem.fn), cargo: [...trip.cargo], toll: { ...trip.toll } };
+  return { golemId: golem.id, body: golem.body, lost, reason: trip.reason, x: trip.x, fn: Math.max(0, golem.fn), cargo: [...trip.cargo], toll: { ...trip.toll }, ...(golem.made ? { time: trip.time, breaking: trip.breaking } : {}) };
 }
 
 function collapse(world: World, golem: LiveGolem, trip: Trip, emit: (event: SimEvent) => void) {

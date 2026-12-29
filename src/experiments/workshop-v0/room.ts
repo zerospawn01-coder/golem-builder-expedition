@@ -1,18 +1,19 @@
 /** The workshop around the bench: furnace, shelves, hanging chains, wheel and crucible. */
 import * as THREE from 'three';
-import { FIGURE, type SigilKind } from './sigil';
+import type { RuneType } from '../../types';
+import { FIGURE } from './sigil';
 import { halo, hewn, parts, rand, surfaceOf } from './golem3d';
 
 function canvasTexture(w: number, h: number, draw: (c: CanvasRenderingContext2D) => void, srgb = true) { const canvas = document.createElement('canvas'); canvas.width = w; canvas.height = h; draw(canvas.getContext('2d')!); const t = new THREE.CanvasTexture(canvas); if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t; }
 
-/** The transmutation circle, drawn from the very sigils the player can carve. */
+/** The transmutation circle, drawn from the canonical runes. */
 export function circleTexture() {
   return canvasTexture(1024, 1024, (c) => {
     c.translate(512, 512); c.strokeStyle = '#fff'; c.lineCap = 'round'; c.lineJoin = 'round';
     for (const [r, w] of [[500, 5], [470, 2], [392, 2], [372, 5], [150, 3]]) { c.lineWidth = w; c.beginPath(); c.arc(0, 0, r, 0, 7); c.stroke(); }
     c.lineWidth = 4; for (const turn of [0, Math.PI / 3]) { c.beginPath(); for (let i = 0; i < 4; i += 1) { const a = turn - Math.PI / 2 + (i * Math.PI * 2) / 3; c[i ? 'lineTo' : 'moveTo'](Math.cos(a) * 372, Math.sin(a) * 372); } c.stroke(); }
-    const marks: SigilKind[] = ['break', 'guard', 'haste', 'bear']; c.lineWidth = 5;
-    for (let i = 0; i < 24; i += 1) { c.save(); c.rotate((i / 24) * Math.PI * 2); c.translate(0, -431); c.beginPath(); const path = FIGURE[marks[i % 4]].path; path.forEach(([x, y], k) => c[k ? 'lineTo' : 'moveTo'](x * 20, y * 20)); c.stroke(); c.restore(); }
+    const marks: RuneType[] = ['attack', 'defense', 'speed', 'regen']; c.lineWidth = 5;
+    for (let i = 0; i < 24; i += 1) { c.save(); c.rotate((i / 24) * Math.PI * 2); c.translate(0, -431); c.beginPath(); const path = FIGURE[marks[i % 4]]; path.forEach(([x, y], k) => c[k ? 'lineTo' : 'moveTo'](x * 20, y * 20)); c.stroke(); c.restore(); }
   }, false);
 }
 
@@ -68,9 +69,6 @@ export function buildRoom(): Room {
 
   const circleMap = circleTexture(); const wallCircle = new THREE.MeshBasicMaterial({ map: circleMap, alphaMap: circleMap, color: '#c99a55', transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0.4 });
   const wallRing = new THREE.Mesh(new THREE.PlaneGeometry(2.3, 2.3), wallCircle); wallRing.position.set(0.05, 2.75, -3.02); group.add(wallRing);
-
-  const chalk = new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, opacity: 0.5, color: '#e9dcc4', map: canvasTexture(256, 256, (c) => { c.translate(128, 128); c.lineCap = 'round'; for (let k = 0; k < 3; k += 1) { c.strokeStyle = `rgba(255,255,255,${0.75 - k * 0.22})`; c.lineWidth = 7 - k * 2; c.beginPath(); FIGURE.float.path.forEach(([x, y], i) => c[i ? 'lineTo' : 'moveTo'](x * 100 + (rand(i + k * 60) - 0.5) * 3, y * 100 + (rand(i * 2 + k * 60) - 0.5) * 3)); c.stroke(); } }) });
-  const scribble = new THREE.Mesh(new THREE.PlaneGeometry(0.46, 0.46), chalk); scribble.position.set(0.98, 2.62, -3.05); scribble.rotation.z = 0.2; group.add(scribble);
 
   // The turning wheel the golem stands on.
   const wheel = new THREE.Group(); group.add(wheel); const top = mesh(new THREE.CylinderGeometry(1.24, 1.3, 0.16, 48), new THREE.MeshStandardMaterial({ map: tiled(stone.map, 3, 3), bumpMap: tiled(stone.bumpMap, 3, 3), bumpScale: 3, roughness: 0.85, color: '#9b9083' }), wheel); top.position.y = -0.08;

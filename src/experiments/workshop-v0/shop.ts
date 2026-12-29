@@ -1,107 +1,101 @@
-/** What the workshop owns: golems, raw material, and what the maker has found out. Pure and savable. */
-import { CORE_IDS, FALLS, LIMITS, MATS, PARTS, costs, emptyMix, nameOf, natureOf, natureOfBuild, newBuild, type Build, type Carving, type Mat, type Mix, type Part, type PartSpec } from './model';
-import { KNOWN, type SigilKind } from './sigil';
+/** What the workshop owns: material, hearts, golems, and the one expedition under way. Pure and savable. */
+import type { RuneType } from '../../types';
 import { STEP, advance, createWorld, recall as callBack, type Layer, type Report, type SimEvent, type World } from '../live-expedition-v0/sim';
+import { BODIES, ELEMENTS, dice, forgeHeart, golemName, madeOf, type Element, type Golem, type Heart, type Mat } from './model';
 
 export const SHOP_KEY = 'golem_builder_workshop_v0_state';
-export const MAX_MADE = 3;
-export interface Made { id: string; build: Build; awake: boolean }
+export const MAX_GOLEMS = 3; export const MAX_HEARTS = 12;
+export const BODY_COST = 3; export const HEART_COST = 2; export const HEART_BACK = 1;
+export interface TripReport extends Report { name: string; heart: Heart; found: Record<Element, number> }
 export interface Shop {
-  v: 1; nextId: number;
-  /** Everything owned, including what is currently part of a golem. Clay never runs out. */
-  stock: Record<Mat | 'crystal', number>;
-  made: Made[]; bench: string;
-  cores: string[]; sigils: SigilKind[];
-  /** Movements the player has already made with their own hands; those hints never return. */
-  knows: string[];
-  /** One golem at a time goes out to prove itself, following what it was told. */
+  v: 2; nextId: number; serials: Record<Element, number>;
+  /** Everything owned, including what golems are currently built from. Clay never runs out. */
+  stock: Record<Mat, number>;
+  cores: Record<Element, number>; hearts: Heart[];
+  golems: Golem[]; bench: string;
   away?: { id: string; world: World; at: number };
-  report?: Report & { name: string };
+  report?: TripReport;
   orders: { layer: Layer; keep: number };
-  /** Unknown sigils glimpsed in the ruins. */
-  seen: SigilKind[];
-  rubble: number;
+  /** Steps already done once; their button no longer glows. */
+  knows: string[];
 }
 
 export function createShop(): Shop {
-  return { v: 1, nextId: 2, stock: { clay: 999, wood: 9, stone: 16, iron: 6, crystal: 0 }, made: [{ id: 'm1', build: newBuild('stone'), awake: false }], bench: 'm1', cores: [], sigils: [...KNOWN], knows: [], orders: { layer: 1, keep: 40 }, seen: [], rubble: 100 };
+  return { v: 2, nextId: 2, serials: { fire: 0, water: 0, wind: 0, earth: 0 }, stock: { clay: 999, wood: 3, stone: 6, iron: 3 }, cores: { fire: 8, water: 4, wind: 4, earth: 4 }, hearts: [], golems: [{ id: 'g1', body: 'stone', rune: 'attack', awake: false }], bench: 'g1', orders: { layer: 1, keep: 40 }, knows: [] };
 }
 export const learn = (shop: Shop, what: string): Shop => (shop.knows.includes(what) ? shop : { ...shop, knows: [...shop.knows, what] });
-export const onBench = (shop: Shop) => shop.made.find((item) => item.id === shop.bench)!;
-/** Material left over once every golem has been accounted for. Taking a golem apart gives all of it back. */
-export function free(shop: Shop, mat: Mat): number {
-  if (mat === 'clay') return 999;
-  return shop.stock[mat] - shop.made.reduce((sum, item) => sum + costs(item.build)[mat], 0);
-}
-const withBench = (shop: Shop, change: (made: Made) => Made): Shop => ({ ...shop, made: shop.made.map((item) => (item.id === shop.bench ? change(item) : item)) });
-const enough = (shop: Shop) => MATS.every((mat) => free(shop, mat) >= 0);
+export const onBench = (shop: Shop) => shop.golems.find((golem) => golem.id === shop.bench)!;
+export const heartOf = (shop: Shop, golem: Golem | undefined) => shop.hearts.find((heart) => heart.id === golem?.heart);
+export const holderOf = (shop: Shop, heartId: string) => shop.golems.find((golem) => golem.heart === heartId);
+export const freeBody = (shop: Shop, body: Mat) => (body === 'clay' ? 999 : shop.stock[body] - BODY_COST * shop.golems.filter((golem) => golem.body === body).length);
+const change = (shop: Shop, id: string, next: Partial<Golem>): Shop => ({ ...shop, golems: shop.golems.map((golem) => (golem.id === id ? { ...golem, ...next } : golem)) });
+/** Whatever is lost, the earth under the workshop always yields enough for one more heart. */
+const never = (shop: Shop): Shop => (shop.hearts.length || ELEMENTS.some((id) => shop.cores[id] >= HEART_COST) ? shop : { ...shop, cores: { ...shop.cores, earth: HEART_COST } });
 
-/** Any change to a part puts the golem back to sleep; nothing is ever spent by trying. */
-export function editPart(shop: Shop, part: Part, change: Partial<PartSpec>): Shop {
-  const limit = LIMITS[part];
-  const next = withBench(shop, (item) => {
-    const spec = { ...item.build.parts[part], ...change };
-    spec.girth = Math.max(limit.girth[0], Math.min(limit.girth[1], spec.girth)); spec.length = Math.max(limit.length[0], Math.min(limit.length[1], spec.length));
-    return { ...item, awake: false, build: { ...item.build, parts: { ...item.build.parts, [part]: spec } } };
-  });
-  return enough(next) ? next : shop;
-}
-export function carve(shop: Shop, part: Part, carving: Carving | undefined): Shop {
-  const next = withBench(shop, (item) => ({ ...item, awake: false, build: { ...item.build, parts: { ...item.build.parts, [part]: { ...item.build.parts[part], carving } } } }));
-  return carving && !shop.sigils.includes(carving.kind) ? { ...next, sigils: [...shop.sigils, carving.kind] } : next;
-}
-export function setCore(shop: Shop, core: Mix | undefined): Shop { return withBench(shop, (item) => ({ ...item, awake: false, build: { ...item.build, core } })); }
-/** Remember a reactor the first time it is made. */
-export function learnCore(shop: Shop, mix: Mix): Shop { const { id } = natureOf(mix); return CORE_IDS.includes(id) && !shop.cores.includes(id) ? { ...shop, cores: [...shop.cores, id] } : shop; }
-export const canStand = (build: Build) => natureOfBuild(build).strain < FALLS;
-export function awaken(shop: Shop): Shop { const { build } = onBench(shop); return build.core && canStand(build) ? withBench(shop, (item) => ({ ...item, awake: true })) : shop; }
-export function sleep(shop: Shop): Shop { return withBench(shop, (item) => ({ ...item, awake: false })); }
+// ---------------------------------------------------------------- hearts
 
-/** Put a new rough figure on the bench, of whatever is plentiful enough. */
+export const canForge = (shop: Shop, element: Element) => shop.cores[element] >= HEART_COST && shop.hearts.length < MAX_HEARTS;
+export function forge(shop: Shop, element: Element, seed: number): Shop {
+  if (!canForge(shop, element)) return shop; const serial = shop.serials[element] + 1; const heart = forgeHeart({ [element]: 1 }, seed, `h${shop.nextId}`, serial);
+  return { ...shop, nextId: shop.nextId + 1, serials: { ...shop.serials, [element]: serial }, cores: { ...shop.cores, [element]: shop.cores[element] - HEART_COST }, hearts: [...shop.hearts, heart] };
+}
+/** Break a heart up for part of its material. One that is inside a golem has to come out first. */
+export function breakUp(shop: Shop, id: string): Shop {
+  const heart = shop.hearts.find((item) => item.id === id); if (!heart || holderOf(shop, id)) return shop;
+  return never({ ...shop, hearts: shop.hearts.filter((item) => item.id !== id), cores: { ...shop.cores, [heart.element]: shop.cores[heart.element] + HEART_BACK } });
+}
+
+// ---------------------------------------------------------------- putting golems together
+
+export function setBody(shop: Shop, body: Mat): Shop { const golem = onBench(shop); return golem.body === body || freeBody(shop, body) < BODY_COST ? shop : change(shop, golem.id, { body, awake: false }); }
+export function setRune(shop: Shop, rune: RuneType): Shop { return change(shop, shop.bench, { rune, awake: false }); }
+/** Hearts move freely between golems at home; the one that gives its heart away falls asleep. */
+export function mount(shop: Shop, id: string | undefined): Shop {
+  if (id === undefined) return change(shop, shop.bench, { heart: undefined, awake: false });
+  const holder = holderOf(shop, id); if (!shop.hearts.some((heart) => heart.id === id) || (holder && holder.id === shop.away?.id) || holder?.id === shop.bench) return shop;
+  return change(holder ? change(shop, holder.id, { heart: undefined, awake: false }) : shop, shop.bench, { heart: id, awake: false });
+}
+export const awaken = (shop: Shop): Shop => (heartOf(shop, onBench(shop)) ? change(shop, shop.bench, { awake: true }) : shop);
+export const sleep = (shop: Shop): Shop => change(shop, shop.bench, { awake: false });
 export function startNext(shop: Shop): Shop {
-  if (shop.made.length >= MAX_MADE) return shop;
-  const mat = (['stone', 'wood', 'iron', 'clay'] as Mat[]).find((item) => free(shop, item) >= costs(newBuild(item))[item]) ?? 'clay'; const id = `m${shop.nextId}`;
-  return { ...shop, nextId: shop.nextId + 1, bench: id, made: [...shop.made, { id, build: newBuild(mat), awake: false }] };
+  if (shop.golems.length >= MAX_GOLEMS) return shop; const body = (['stone', 'wood', 'iron', 'clay'] as Mat[]).find((id) => freeBody(shop, id) >= BODY_COST)!; const id = `g${shop.nextId}`;
+  return { ...shop, nextId: shop.nextId + 1, bench: id, golems: [...shop.golems, { id, body, rune: 'attack', awake: false }] };
 }
-export const toBench = (shop: Shop, id: string): Shop => (shop.made.some((item) => item.id === id) && shop.away?.id !== id ? { ...shop, bench: id } : shop);
-/** Everything it was made of goes back on the shelf. The one out in the ruins cannot be touched. */
+export const toBench = (shop: Shop, id: string): Shop => (shop.golems.some((golem) => golem.id === id) && shop.away?.id !== id ? { ...shop, bench: id } : shop);
+/** Its material goes back on the shelf, and its heart too. */
 export function takeApart(shop: Shop, id: string): Shop {
-  if (shop.away?.id === id) return shop;
-  const made = shop.made.filter((item) => item.id !== id); const left = made.filter((item) => item.id !== shop.away?.id); const rest = { ...shop, made };
-  if (left.some((item) => item.id === shop.bench)) return rest;
-  return left.length ? { ...rest, bench: left[left.length - 1].id } : startNext(rest);
+  if (shop.away?.id === id) return shop; const golems = shop.golems.filter((golem) => golem.id !== id); const home = golems.filter((golem) => golem.id !== shop.away?.id); const rest = { ...shop, golems };
+  if (home.some((golem) => golem.id === shop.bench)) return rest; return home.length ? { ...rest, bench: home[home.length - 1].id } : startNext(rest);
 }
 
-// ---------------------------------------------------------------- proving the work
+// ---------------------------------------------------------------- expeditions
 
 /** Expeditions run a little faster than life; the workshop is where the time should go. */
-export const PACE = 1.7;
-export const MAX_ABSENCE = 900;
-
+export const PACE = 1.7; export const MAX_ABSENCE = 900;
 export function send(shop: Shop, now: number): Shop {
-  const item = onBench(shop); if (shop.away || !item.awake) return shop;
-  const nature = natureOfBuild(item.build); const base = createWorld(now % 1000003);
-  const world: World = { ...base, stock: { wood: 0, stone: 0, iron: 0, crystal: 0 }, rubble: shop.rubble, trips: 1, golems: [{
-    id: item.id, body: item.build.parts.torso.mat, core: 'earth', rune: 'defense', fn: 100, orders: { layer: shop.orders.layer, load: 1, keep: shop.orders.keep },
-    made: { stats: { power: nature.power, armor: nature.armor, mobility: nature.speed, work: Math.max(2, Math.round(nature.carry)) }, mass: nature.strain * 3.3, haul: 0.13 / nature.legs, mend: nature.mend, lift: nature.lift },
+  const golem = onBench(shop); const heart = heartOf(shop, golem); if (shop.away || !golem.awake || !heart) return shop; const { layer, keep } = shop.orders;
+  const world: World = { ...createWorld(now % 1000003), stock: { wood: 0, stone: 0, iron: 0, crystal: 0 }, rubble: 100, trips: 1, golems: [{
+    id: golem.id, body: golem.body, core: heart.element, rune: golem.rune, fn: 100, orders: { layer, load: 1, keep }, made: madeOf(golem.body, golem.rune, heart),
     trip: { x: 0, dir: 1, mode: 'walk', modeTime: 0, time: 0, strain: 0, cargo: [], dug: {}, work: 0, rockTimer: 2.5, toll: { kneel: 0, kneelHits: 0, rock: 0, rockHits: 0, wear: 0 } },
   }] };
-  const gone: Shop = { ...shop, report: undefined, away: { id: item.id, world, at: now } };
-  // The bench is free again: another golem steps up, or a new one is begun.
-  const idle = shop.made.find((other) => other.id !== item.id);
-  return idle ? { ...gone, bench: idle.id } : startNext(gone);
+  const gone: Shop = { ...shop, report: undefined, away: { id: golem.id, world, at: now } }; const idle = shop.golems.find((other) => other.id !== golem.id); return idle ? { ...gone, bench: idle.id } : startNext(gone);
 }
 export const recall = (shop: Shop): Shop => (shop.away ? { ...shop, away: { ...shop.away, world: callBack(shop.away.world) } } : shop);
 
+/** Where which core turns up: wood holds wind, stone earth or water, iron fire, warped crystal anything. */
+function sift(cargo: Report['cargo'], seed: number): Record<Element, number> {
+  const roll = dice(seed); const found: Record<Element, number> = { fire: 0, water: 0, wind: 0, earth: 0 };
+  for (const ore of cargo) { if (ore === 'crystal') { for (let i = 0; i < 3; i += 1) found[ELEMENTS[Math.floor(roll() * 4)]] += 1; continue; } if (roll() < 0.5) found[ore === 'wood' ? 'wind' : ore === 'iron' ? 'fire' : roll() < 0.5 ? 'earth' : 'water'] += 1; }
+  return found;
+}
 /** Let the expedition go on for some seconds. Settles up when it ends. */
 export function progress(shop: Shop, seconds: number, now: number, onEvent?: (event: SimEvent) => void): Shop {
-  const { away } = shop; if (!away) return shop;
-  const world = advance(away.world, Math.max(0, Math.round((Math.min(MAX_ABSENCE, seconds) * PACE) / STEP)), onEvent); const reach = Math.max(0, ...world.golems.map((golem) => golem.trip?.x ?? 0)); let { seen } = shop;
-  if (reach > 42 && !seen.includes('mend')) seen = [...seen, 'mend']; if (reach > 74 && !seen.includes('float')) seen = [...seen, 'float'];
-  const { report } = world; if (!report) return { ...shop, seen, away: { id: away.id, world, at: now } };
-  const item = shop.made.find((made) => made.id === away.id)!; const stock = { ...shop.stock }; let { made } = shop;
-  if (report.lost) { const spent = costs(item.build); for (const mat of MATS) if (mat !== 'clay') stock[mat] -= spent[mat]; made = made.filter((other) => other.id !== away.id); } else for (const ore of report.cargo) stock[ore] += 1;
-  return { ...shop, seen, stock, made, rubble: world.rubble, away: undefined, report: { ...report, name: nameOf(item.build) } };
+  const { away } = shop; if (!away) return shop; const world = advance(away.world, Math.max(0, Math.round((Math.min(MAX_ABSENCE, seconds) * PACE) / STEP)), onEvent);
+  const { report } = world; if (!report) return { ...shop, away: { id: away.id, world, at: now } };
+  const golem = shop.golems.find((item) => item.id === away.id)!; const heart = heartOf(shop, golem)!; const found = report.lost ? { fire: 0, water: 0, wind: 0, earth: 0 } : sift(report.cargo, world.rng); const stock = { ...shop.stock }; const cores = { ...shop.cores }; let { golems, hearts } = shop;
+  if (report.lost) { if (golem.body !== 'clay') stock[golem.body] -= BODY_COST; golems = golems.filter((item) => item.id !== golem.id); hearts = hearts.filter((item) => item.id !== heart.id); }
+  else { for (const ore of report.cargo) if (ore !== 'crystal') stock[ore] += 1; for (const id of ELEMENTS) cores[id] += found[id]; hearts = hearts.map((item) => (item.id === heart.id ? { ...item, runs: item.runs + 1 } : item)); }
+  return never({ ...shop, stock, cores, golems, hearts, away: undefined, report: { ...report, name: golemName(golem, heart), heart, found } });
 }
 
 type Store = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
@@ -109,9 +103,7 @@ const browserStore = (): Store | undefined => { try { return globalThis.localSto
 export function loadShop(store: Store | undefined = browserStore()): Shop {
   try {
     const saved = JSON.parse(store?.getItem(SHOP_KEY) ?? 'null') as Shop | null;
-    if (saved?.v !== 1 || !saved.made?.length || !saved.made.some((item) => item.id === saved.bench)) return createShop();
-    for (const item of saved.made) for (const part of PARTS) if (!item.build.parts[part]) return createShop();
-    for (const item of saved.made) if (item.build.core) item.build.core = { ...emptyMix(), ...item.build.core };
+    if (saved?.v !== 2 || !saved.golems?.some((golem) => golem.id === saved.bench) || !Array.isArray(saved.hearts) || !saved.golems.every((golem) => BODIES.includes(golem.body))) return createShop();
     return { ...createShop(), ...saved };
   } catch { return createShop(); }
 }

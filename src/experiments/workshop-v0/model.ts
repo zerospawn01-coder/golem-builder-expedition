@@ -1,153 +1,133 @@
 /**
- * WORKSHOP_V0 — what a hand-made golem is, and what follows from how it was made.
+ * WORKSHOP_V0 — hearts that never come out the same, and the golems built around them.
  *
- * Nothing here is picked from a list of finished parts. Shape, material, carving and
- * reactor are all continuous results of the player's hands; abilities are only ever
- * derived from them. Pure functions: no DOM, no clock, no randomness.
+ * A heart is not better or worse, it suits different work: what it gains in output it
+ * tends to lose in stability. Body and rune are the canonical ones; the heart shifts them.
+ * The golem's shape is a result of its materials and heart, never drawn by the player.
+ * Pure functions: no DOM, no clock, and every bit of chance comes in as a seed.
  */
-import type { SigilKind } from './sigil';
+import { calculateGolemStats } from '../../data/gameData';
+import type { BodyType, CoreType, GolemStats, RuneType } from '../../types';
+import type { Made } from '../live-expedition-v0/sim';
+import { FIGURE } from './sigil';
 
-export type Mat = 'clay' | 'wood' | 'stone' | 'iron';
+export type Mat = BodyType;
+export type Element = CoreType;
 export type Part = 'head' | 'torso' | 'arms' | 'legs';
-export type Essence = 'fire' | 'water' | 'wind' | 'earth' | 'warp';
+export const BODIES: Mat[] = ['clay', 'wood', 'stone', 'iron'];
+export const ELEMENTS: Element[] = ['fire', 'water', 'wind', 'earth'];
+export const RUNES: RuneType[] = ['attack', 'defense', 'speed', 'regen'];
+export const BODY_NAME: Record<Mat, string> = { clay: '粘土', wood: '霊木', stone: '石', iron: '鉄' };
+export const ELEMENT_NAME: Record<Element, string> = { fire: '火', water: '水', wind: '風', earth: '地' };
+export const ELEMENT_COLOR: Record<Element, string> = { fire: '#ff6a26', water: '#3f9dff', wind: '#46e8ba', earth: '#e8b04a' };
+export const RUNE_NAME: Record<RuneType, string> = { attack: '攻撃', defense: '防御', speed: '速度', regen: '再生' };
 
-export const MATS: Mat[] = ['clay', 'wood', 'stone', 'iron'];
-export const PARTS: Part[] = ['head', 'torso', 'arms', 'legs'];
-export const ESSENCES: Essence[] = ['fire', 'water', 'wind', 'earth', 'warp'];
+// ---------------------------------------------------------------- hearts
 
-export const MAT_NAME: Record<Mat, string> = { clay: '粘土', wood: '霊木', stone: '石', iron: '鉄' };
-/** weight per volume, hardness of the edge, how much a column of it can bear. */
-export const MATTER: Record<Mat, { density: number; hard: number; bear: number }> = {
-  clay: { density: 0.85, hard: 0.55, bear: 0.68 },
-  wood: { density: 0.5, hard: 0.7, bear: 0.72 },
-  stone: { density: 1.2, hard: 1.15, bear: 1.08 },
-  iron: { density: 1.85, hard: 1.6, bear: 1.6 },
+export type Trait = 'surge' | 'steady' | 'mender' | 'light';
+export type Flaw = 'overheat' | 'dull' | 'drag' | 'brittle';
+export const TRAITS: Record<Trait, { name: string; note: string }> = {
+  surge: { name: '瞬間的な出力増加', note: '動き出してしばらく、掘る・砕くが速い' },
+  steady: { name: '長時間の稼働', note: '働いても擦り減りにくい' },
+  mender: { name: '自己修復', note: '動きながら少しずつ直る' },
+  light: { name: '歪みへの耐性', note: '重い体でも膝をつきにくい' },
+};
+export const FLAWS: Record<Flaw, { name: string; note: string }> = {
+  overheat: { name: '過熱しやすい', note: '長く動くと、熱で自分が傷む' },
+  dull: { name: '瞬間出力が低い', note: '瓦礫を砕くのに時間がかかる' },
+  drag: { name: '荷に弱い', note: '荷が増えるほど足が鈍る' },
+  brittle: { name: '衝撃に弱い', note: '落石で大きく傷む' },
 };
 
-export interface Carving {
-  kind: SigilKind;
-  /** 0–1: how true the hand was. Shows as brightness. */
-  score: number;
-  /** Which block of the part carries it, and the player's own lines in that block's surface coordinates. */
-  mesh: string;
-  strokes: number[][];
-}
-export interface PartSpec { mat: Mat; girth: number; length: number; carving?: Carving }
-export type Mix = Record<Essence, number>;
-export interface Build { parts: Record<Part, PartSpec>; core?: Mix }
-
-export const LIMITS: Record<Part, { girth: [number, number]; length: [number, number] }> = {
-  head: { girth: [0.6, 1.5], length: [0.65, 1.6] },
-  torso: { girth: [0.62, 1.5], length: [0.7, 1.4] },
-  arms: { girth: [0.55, 1.75], length: [0.72, 1.4] },
-  legs: { girth: [0.55, 1.75], length: [0.6, 1.5] },
-};
-const VOLUME: Record<Part, number> = { head: 0.7, torso: 3.4, arms: 2.4, legs: 2.2 };
-
-export const emptyMix = (): Mix => ({ fire: 0, water: 0, wind: 0, earth: 0, warp: 0 });
-export function newBuild(mat: Mat = 'stone'): Build {
-  const part = (): PartSpec => ({ mat, girth: 1, length: 1 });
-  return { parts: { head: part(), torso: part(), arms: part(), legs: part() } };
+/** What goes into the crucible, as shares. One element for now; mixing them is the planned next step. */
+export type Recipe = Partial<Record<Element, number>>;
+export interface Heart {
+  id: string; serial: number; element: Element; recipe: Recipe; seed: number;
+  /** 0–100 */ output: number; /** 0–100 */ stability: number;
+  trait: Trait; flaw: Flaw;
+  /** Expeditions it has come back from. */ runs: number;
 }
 
-export const volumeOf = (part: Part, spec: PartSpec) => VOLUME[part] * spec.girth ** 1.8 * spec.length;
-/** Whole pieces of material a part takes. */
-export const costOf = (part: Part, spec: PartSpec) => Math.max(1, Math.round(volumeOf(part, spec) * 0.9));
-export function costs(build: Build): Record<Mat, number> {
-  const total: Record<Mat, number> = { clay: 0, wood: 0, stone: 0, iron: 0 };
-  for (const part of PARTS) total[build.parts[part].mat] += costOf(part, build.parts[part]);
-  return total;
+/** Small deterministic generator (mulberry32). */
+export function dice(seed: number) {
+  let state = seed | 0;
+  return () => { state = (state + 0x6d2b79f5) | 0; let t = Math.imul(state ^ (state >>> 15), 1 | state); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 }
-
-// ---------------------------------------------------------------- reactor
-
-export interface CoreNature { id: string; name: string; purity: number; color: string }
-const PURE: Record<Essence, { name: string; color: string }> = {
-  fire: { name: '焔', color: '#ff7a33' }, water: { name: '潮', color: '#3f9dff' }, wind: { name: '嵐', color: '#5ff0c8' },
-  earth: { name: '岩', color: '#e8b04a' }, warp: { name: '歪', color: '#b06cff' },
-};
-const BLEND: Record<string, { name: string; color: string }> = {
-  'fire+water': { name: '蒸気', color: '#ffd9d0' }, 'fire+wind': { name: '雷', color: '#fff06a' }, 'earth+fire': { name: '熔岩', color: '#ff4a1c' },
-  'water+wind': { name: '氷', color: '#a8ecff' }, 'earth+water': { name: '苔', color: '#8fdc5a' }, 'earth+wind': { name: '砂', color: '#e9cf96' },
-  'fire+warp': { name: '紫焔', color: '#ff5ab0' }, 'warp+water': { name: '深淵', color: '#5a6cff' }, 'warp+wind': { name: '浮', color: '#c6a2ff' }, 'earth+warp': { name: '磁', color: '#d678a8' },
-};
-export const CORE_IDS = [...ESSENCES, ...Object.keys(BLEND)];
-export const mixTotal = (mix: Mix) => ESSENCES.reduce((sum, id) => sum + mix[id], 0);
-
-/** One strong essence makes a pure reactor, two in balance make something new, three or more turn muddy. */
-export function natureOf(mix: Mix): CoreNature {
-  const total = mixTotal(mix) || 1;
-  const ranked = ESSENCES.map((id) => ({ id, share: mix[id] / total })).sort((a, b) => b.share - a.share);
-  const [first, second, third] = ranked;
-  if (third.share > 0.2) return { id: 'mud', name: '濁り', purity: 0.3, color: '#8a7a62' };
-  if (second.share < 0.25) return { id: first.id, ...PURE[first.id], purity: Math.min(1, 0.35 + 0.65 * ((first.share - 0.5) / 0.5)) };
-  const id = [first.id, second.id].sort().join('+');
-  return { id, ...BLEND[id], purity: Math.max(0.35, 1 - (first.share - second.share) * 1.1 - third.share * 1.6) };
+function draw<T extends string>(odds: Partial<Record<T, number>>, roll: number): T {
+  const list = Object.entries(odds) as Array<[T, number]>; let left = roll * list.reduce((sum, [, weight]) => sum + weight, 0);
+  for (const [id, weight] of list) { left -= weight; if (left <= 0) return id; } return list[list.length - 1][0];
 }
-
-interface Gift { power?: number; armor?: number; speed?: number; carry?: number; mend?: number; lift?: number; weight?: number }
-const GIFTS: Record<string, Gift> = {
-  fire: { power: 5 }, water: { armor: 5 }, wind: { speed: 4.5 }, earth: { carry: 5 }, warp: { lift: 0.4 },
-  'fire+water': { power: 3, speed: 3.5 }, 'fire+wind': { speed: 7, mend: -0.12 }, 'earth+fire': { power: 5, armor: 3.5, weight: 1.6 },
-  'water+wind': { armor: 4, speed: 2.5 }, 'earth+water': { carry: 2, mend: 0.42 }, 'earth+wind': { carry: 3.5, speed: 3 },
-  'fire+warp': { power: 8, mend: -0.2 }, 'warp+water': { armor: 6, lift: 0.2 }, 'warp+wind': { lift: 0.75, speed: 1 }, 'earth+warp': { carry: 7, lift: 0.15 },
-  mud: {},
-};
-export const giftOf = (id: string) => GIFTS[id] ?? {};
-
-// ---------------------------------------------------------------- what the making amounts to
-
-export interface Nature {
-  power: number; armor: number; speed: number; carry: number;
-  mass: number;
-  /** Weight against what the legs can bear. Under 1 it stands; well over 1 it cannot. */
-  strain: number;
-  /** How much the legs can bear, plain stone legs being 1. */
-  legs: number;
-  /** Working ability mended per second. */
-  mend: number;
-  /** 0–0.9: how much of the anomaly's pull it shrugs off. */
-  lift: number;
-}
-export const SAGS = 0.95;
-export const FALLS = 1.3;
-const HOME: Record<SigilKind, Part[]> = { break: ['arms'], guard: ['torso', 'head'], haste: ['legs'], bear: ['torso', 'arms'], float: ['legs', 'torso'], mend: ['torso', 'head'] };
-/** A sigil works anywhere, but only fully where it belongs. */
-export const fitOf = (part: Part, carving: Carving) => carving.score * (HOME[carving.kind].includes(part) ? 1 : 0.35);
-const clamp = (value: number, low: number, high: number) => Math.max(low, Math.min(high, value));
-
-export function natureOfBuild(build: Build): Nature {
-  const { head, torso, arms, legs } = build.parts;
-  const sigil = { break: 0, guard: 0, haste: 0, bear: 0, float: 0, mend: 0 };
-  for (const part of PARTS) { const carving = build.parts[part].carving; if (carving) sigil[carving.kind] += fitOf(part, carving); }
-  const core = build.core ? natureOf(build.core) : undefined;
-  const gift = core ? giftOf(core.id) : {};
-  const purity = core?.purity ?? 0;
-
-  const lift = clamp(0.55 * sigil.float + (gift.lift ?? 0) * purity, 0, 0.9);
-  const mass = PARTS.reduce((sum, part) => sum + volumeOf(part, build.parts[part]) * MATTER[build.parts[part].mat].density, 0) + (gift.weight ?? 0) * purity;
-  const standing = mass - volumeOf('legs', legs) * MATTER[legs.mat].density * 0.5;
-  const bears = (legs.girth ** 1.8 * MATTER[legs.mat].bear * (1.25 - 0.25 * legs.length)) / MATTER.stone.bear;
-  const strain = (standing * (1 - 0.3 * lift)) / (12.3 * bears);
-
-  const reach = 0.7 + 0.3 * arms.length;
+/**
+ * How likely each trait and flaw is. `temper` runs from calm (0) to fierce (1).
+ * This is where a mixed recipe will lean the odds; a single element leaves them alone.
+ */
+export function oddsOf(temper: number, _recipe: Recipe) {
+  const calm = 1 - temper;
   return {
-    power: clamp(4.2 * arms.girth ** 1.7 * MATTER[arms.mat].hard * reach + 4.5 * sigil.break + (gift.power ?? 0) * purity, 1, 16),
-    armor: clamp(4.4 * torso.girth ** 1.4 * MATTER[torso.mat].hard + 0.9 * head.girth * MATTER[head.mat].hard + 4.5 * sigil.guard + (gift.armor ?? 0) * purity, 1, 16),
-    speed: clamp(8 * legs.length ** 0.9 * clamp(1.28 - strain * 0.8, 0.18, 1.1) + 4.5 * sigil.haste + (gift.speed ?? 0) * purity, 1, 16),
-    carry: clamp(3.6 * torso.girth ** 1.2 * torso.length + 1.6 * arms.length * arms.girth ** 0.6 + 4.5 * sigil.bear + (gift.carry ?? 0) * purity, 2, 16),
-    mass, strain, lift, legs: bears,
-    mend: 0.42 * sigil.mend + (gift.mend ?? 0) * purity,
+    traits: { surge: 0.1 + 1.6 * temper ** 2, steady: 0.1 + 1.6 * calm ** 2, mender: 0.25 + 0.4 * calm, light: 0.45 } as Record<Trait, number>,
+    flaws: { overheat: 0.1 + 1.6 * temper ** 2, dull: 0.1 + 1.6 * calm ** 2, drag: 0.45, brittle: 0.25 + 0.4 * temper } as Record<Flaw, number>,
   };
 }
+/** Pairs that would cancel each other out never appear together. */
+const CLASH: Partial<Record<Trait, Flaw>> = { surge: 'dull', steady: 'overheat' };
+export const mainOf = (recipe: Recipe) => (Object.entries(recipe) as Array<[Element, number]>).sort((a, b) => b[1] - a[1])[0][0];
 
-/** Named after what stands out in it, so two builds rarely share a name. */
-export function nameOf(build: Build): string {
-  const nature = natureOfBuild(build);
-  const core = build.core ? natureOf(build.core).name : '';
-  const heart = MAT_NAME[build.parts.torso.mat];
-  const { arms, legs, torso } = build.parts;
-  const trait = nature.speed >= 12 ? '疾き' : nature.power >= 12 ? '砕く' : nature.armor >= 12 ? '堅き' : nature.carry >= 12 ? '担う'
-    : arms.girth > 1.35 ? '剛腕の' : legs.length > 1.25 ? '長脚の' : torso.girth > 1.25 ? '巨躯の' : nature.mass < 5 ? '軽き' : '';
-  return `${trait}${core ? `${core}の` : ''}${heart}人形`;
+export function forgeHeart(recipe: Recipe, seed: number, id: string, serial: number): Heart {
+  const roll = dice(seed); roll(); const temper = roll(); const swing = () => (roll() + roll() - 1) * 13; const level = (value: number) => Math.round(Math.max(8, Math.min(98, value)));
+  const { traits, flaws } = oddsOf(temper, recipe); const trait = draw(traits, roll()); const clash = CLASH[trait]; if (clash) delete (flaws as Partial<Record<Flaw, number>>)[clash];
+  return { id, serial, element: mainOf(recipe), recipe, seed, output: level(26 + 56 * temper + swing()), stability: level(26 + 56 * (1 - temper) + swing()), trait, flaw: draw(flaws, roll()), runs: 0 };
+}
+export const heartName = (heart: Heart) => `${ELEMENT_NAME[heart.element]}の心臓 ${String(heart.serial).padStart(3, '0')}`;
+export const levelName = (value: number) => (value >= 72 ? '高い' : value >= 58 ? 'やや高い' : value >= 42 ? '普通' : value >= 28 ? 'やや低い' : '低い');
+
+// ---------------------------------------------------------------- golems
+
+export interface Golem { id: string; body: Mat; rune: RuneType; heart?: string; awake: boolean }
+export function statsFor(body: Mat, rune: RuneType, heart?: Heart): GolemStats {
+  if (!heart) { const { power, armor, mobility, work } = calculateGolemStats(body, 'fire', rune); return { power: power - 4, armor, mobility, work }; }
+  const base = calculateGolemStats(body, heart.element, rune); return { ...base, power: Math.max(1, base.power + Math.round((heart.output - 50) / 9)) };
+}
+/** Everything the expedition needs to know about how this heart behaves at work. */
+export function madeOf(body: Mat, rune: RuneType, heart: Heart): Made {
+  return {
+    stats: statsFor(body, rune, heart),
+    wear: (1.45 - 0.9 * (heart.stability / 100)) * (heart.trait === 'steady' ? 0.5 : 1),
+    poise: 1.05 - 0.75 * (heart.stability / 100),
+    shock: heart.flaw === 'brittle' ? 1.7 : 1, burst: heart.flaw === 'dull' ? 0.45 : 1, drag: heart.flaw === 'drag' ? 0.4 : 0,
+    lift: heart.trait === 'light' ? 0.45 : 0, mend: heart.trait === 'mender' ? 0.3 : 0,
+    ...(heart.trait === 'surge' ? { surge: { seconds: 40, by: 1.8 } } : {}), ...(heart.flaw === 'overheat' ? { heat: { after: 35, rate: 1.1 } } : {}),
+  };
+}
+export const golemName = (golem: Golem, heart?: Heart) => (heart ? `${ELEMENT_NAME[heart.element]}の${BODY_NAME[golem.body]}人形 ${String(heart.serial).padStart(3, '0')}` : `${BODY_NAME[golem.body]}人形`);
+
+// ---------------------------------------------------------------- what it ends up looking like
+
+/** Lines cut into one block: [face, x, y, x, y, …] in that face's 0–1 coordinates. */
+export interface Carving { mesh: string; score: number; strokes: number[][] }
+export interface PartSpec { mat: Mat; girth: number; length: number; carving?: Carving }
+export interface Build { parts: Record<Part, PartSpec>; glow?: { element: Element; color: string; /** 0–1 */ flicker: number; embers: boolean } }
+
+const FRAME: Record<Mat, Record<Part, [number, number]>> = {
+  stone: { head: [1, 1], torso: [1.04, 1], arms: [1, 1], legs: [1.02, 0.96] },
+  wood: { head: [0.92, 1.12], torso: [0.84, 1.04], arms: [0.78, 1.14], legs: [0.8, 1.24] },
+  iron: { head: [0.86, 0.9], torso: [1.12, 0.96], arms: [1.14, 0.98], legs: [1.08, 0.94] },
+  clay: { head: [1.14, 0.84], torso: [1.12, 0.92], arms: [0.96, 0.92], legs: [1.12, 0.8] },
+};
+const LEAN: Record<Element, Partial<Record<Part, [number, number]>>> = {
+  fire: { arms: [0.12, 0], head: [-0.06, 0.06] }, water: { torso: [0.1, 0.02], head: [0.08, 0] }, wind: { legs: [-0.08, 0.16], arms: [-0.06, 0.1] }, earth: { legs: [0.14, -0.05], torso: [0.05, 0.06] },
+};
+const RUNE_SPOT: Record<RuneType, { part: Part; mesh: string }> = { attack: { part: 'arms', mesh: 'fore' }, defense: { part: 'arms', mesh: 'upper' }, speed: { part: 'legs', mesh: 'shin' }, regen: { part: 'legs', mesh: 'thigh' } };
+
+export function looksOf(body: Mat, rune: RuneType, heart?: Heart): Build {
+  const fierce = heart ? (heart.output - 50) / 50 : -0.1; const calm = heart ? (heart.stability - 50) / 50 : 0; const roll = dice((heart?.seed ?? 1) + 99); const odd = () => (heart ? (roll() - 0.5) * 0.12 : 0);
+  const heartShape: Record<Part, [number, number]> = { head: [-0.1 * fierce, 0.08 * fierce], torso: [0.16 * fierce, 0.08 * calm], arms: [0.42 * fierce, 0.08 * fierce], legs: [0.3 * calm, -0.1 * calm] };
+  const part = (id: Part): PartSpec => { const lean = (heart && LEAN[heart.element][id]) ?? [0, 0]; const size = (i: 0 | 1) => Math.max(0.6, Math.min(1.55, FRAME[body][id][i] + heartShape[id][i] + lean[i] + odd())); return { mat: body, girth: size(0), length: size(1) }; };
+  const parts = { head: part('head'), torso: part('torso'), arms: part('arms'), legs: part('legs') };
+  const spot = RUNE_SPOT[rune]; parts[spot.part].carving = { mesh: spot.mesh, score: 0.75, strokes: [[4, ...FIGURE[rune].flatMap(([x, y]) => [+(0.5 + x * 0.32).toFixed(3), +(0.5 - y * 0.32).toFixed(3)])]] };
+  if (!heart) return { parts };
+  // Its power runs out from the socket through the chest: many veins when fierce, jagged ones when unstable.
+  const count = 4 + Math.round(heart.output / 14); const jag = 0.012 + 0.09 * (1 - heart.stability / 100); const strokes: number[][] = [];
+  for (let i = 0; i < count; i += 1) { let angle = Math.PI * (0.94 + (1.12 * (i + 0.5)) / count) + (roll() - 0.5) * 0.2; let x = 0.5 + Math.cos(angle) * 0.13; let y = 0.73 + Math.sin(angle) * 0.13; const line = [4, x, y]; const steps = 4 + Math.round(heart.output / 25); for (let k = 0; k < steps; k += 1) { angle += (roll() - 0.5) * 14 * jag; x += Math.cos(angle) * 0.085 + (roll() - 0.5) * jag; y += Math.sin(angle) * 0.085 + (roll() - 0.5) * jag; if (x < 0.06 || x > 0.94 || y < 0.05 || y > 0.95) break; line.push(+x.toFixed(3), +y.toFixed(3)); } if (line.length >= 7) strokes.push(line); }
+  parts.torso.carving = { mesh: 'torso', score: 0.35 + 0.65 * (heart.output / 100), strokes };
+  return { parts, glow: { element: heart.element, color: ELEMENT_COLOR[heart.element], flicker: 1 - heart.stability / 100, embers: heart.flaw === 'overheat' } };
 }

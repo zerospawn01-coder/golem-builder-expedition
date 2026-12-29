@@ -1,6 +1,6 @@
 /** The figure itself: hewn blocks regenerated from the build, brass joints, carvings that hold light, and poses. */
 import * as THREE from 'three';
-import type { Build, Carving, Essence, Mat, Part, PartSpec } from './model';
+import type { Build, Carving, Mat, Part, PartSpec } from './model';
 
 export type BlockName = 'head' | 'torso' | 'upper' | 'fore' | 'thigh' | 'shin';
 export const BLOCK_PART: Record<BlockName, Part> = { head: 'head', torso: 'torso', upper: 'arms', fore: 'arms', thigh: 'legs', shin: 'legs' };
@@ -151,12 +151,6 @@ export class CarvedSurface {
     for (const line of carving?.strokes ?? []) { const face = line[0]; for (let i = 1; i + 3 < line.length; i += 2) this.cut(face, [line[i], line[i + 1]], [line[i + 2], line[i + 3]], faces[face]); }
   }
 }
-/** Which face a uv1 coordinate belongs to, and where on it (0–1). */
-export function faceAt(uv: THREE.Vector2): { face: number; at: [number, number] } {
-  const col = Math.min(2, Math.floor(uv.x * 3)); const row = Math.min(1, Math.floor(uv.y * 2));
-  return { face: row * 3 + col, at: [uv.x * 3 - col, uv.y * 2 - row] };
-}
-
 export function carvedMaterial(mat: Mat, aura: Aura, surface?: CarvedSurface) {
   const finish = FINISH[mat]; const { map, bumpMap } = surfaceOf(mat);
   const material = new THREE.MeshStandardMaterial({ map, bumpMap, bumpScale: finish.bumpScale, roughness: finish.roughness, metalness: finish.metalness, flatShading: finish.flat, vertexColors: true });
@@ -221,7 +215,6 @@ export class GolemFigure {
   readonly heartLight = new THREE.PointLight('#ffffff', 0, 3.2, 1.8);
   private body = new THREE.Group(); private headPivot = new THREE.Group(); private eyes: THREE.MeshBasicMaterial; private eyeHalo = halo('#ffffff', 0.3);
   private arms: Limb[] = []; private legs: Limb[] = [];
-  private extras: Record<Part, THREE.Group> = { head: new THREE.Group(), torso: new THREE.Group(), arms: new THREE.Group(), legs: new THREE.Group() };
   private size = { thigh: 0.4, shin: 0.4, foot: 0.13, torsoH: 0.9, torsoW: 1, torsoD: 0.7, upper: 0.42, fore: 0.46 };
   readonly pack = new THREE.Group();
 
@@ -277,9 +270,9 @@ export class GolemFigure {
       const neck = this.mesh(ball, dark, this.headPivot); neck.scale.set(w * 0.28, 0.08, w * 0.22); neck.position.set(0, 0.02, -d * 0.24);
       const mesh = add('head', { w, h, d, top: 0.86, bottom: 1.04, seed: 5 }, head, this.headPivot, h * 0.5 + 0.015, true);
       const front = this.surfaceZ(mesh, 0, h * 0.02); const slit = this.mesh(new THREE.BoxGeometry(w * 0.66, h * 0.2, 0.05), dark, this.headPivot); slit.geometry.userData.own = true; slit.position.set(0, h * 0.52, front - 0.008);
-      const lead = this.build.core ? (Object.entries(this.build.core) as Array<[Essence, number]>).sort((a, b) => b[1] - a[1])[0][0] : 'earth';
-      // The strongest essence in the reactor decides the look in its eyes.
-      const gaze: Array<[number, number, number, number]> = { fire: [[-0.17, 0.09, 0.045, -0.35], [0.17, 0.09, 0.045, 0.35]], water: [[0, 0.1, 0.085, 0]], wind: [[0, 0.27, 0.026, 0]], earth: [[-0.16, 0.062, 0.062, 0], [0.16, 0.062, 0.062, 0]], warp: [[-0.2, 0.045, 0.045, 0], [0, 0.065, 0.065, 0], [0.2, 0.045, 0.045, 0]] }[lead] as Array<[number, number, number, number]>;
+      const lead = this.build.glow?.element ?? 'earth';
+      // The element of the heart decides the look in its eyes.
+      const gaze: Array<[number, number, number, number]> = { fire: [[-0.17, 0.09, 0.045, -0.35], [0.17, 0.09, 0.045, 0.35]], water: [[0, 0.1, 0.085, 0]], wind: [[0, 0.27, 0.026, 0]], earth: [[-0.16, 0.062, 0.062, 0], [0.16, 0.062, 0.062, 0]] }[lead] as Array<[number, number, number, number]>;
       for (const [x, ew, eh, tilt] of gaze) { const eye = new THREE.Mesh(ball, this.eyes); eye.scale.set(w * ew, w * eh, 0.02); eye.position.set(w * x, h * 0.52, front + 0.02); eye.rotation.z = tilt; this.headPivot.add(eye); }
       const brow = this.mesh(new THREE.BoxGeometry(w * 0.8, h * 0.1, 0.09), steelOr(head.mat, brass, steel), this.headPivot); brow.geometry.userData.own = true; brow.position.set(0, h * 0.67, front - 0.005);
       this.eyeHalo.position.set(0, h * 0.52, front + 0.07); this.eyeHalo.scale.set(w * 1.5, w * 0.75, 1); this.headPivot.add(this.eyeHalo);
@@ -337,7 +330,6 @@ export class GolemFigure {
       for (let i = 0; i < 3; i += 1) { const l = new THREE.Mesh(new THREE.CircleGeometry(w * 0.09, 5), leaf); l.geometry.userData.own = true; l.position.set(side * 0.02 * i, h * (0.6 + i * 0.2), 0.01); l.rotation.set(i, i * 2, 0.4); l.scale.y = 1.7; main.add(l); } }
   }
 
-  setCarving(part: Part) { const spec = this.build.parts[part]; for (const [block, surface] of this.surfaces) if (BLOCK_PART[block] === part) { const on = spec.carving?.mesh === block; surface.lit.value = on ? 0.45 + 0.55 * spec.carving!.score : 0; surface.redraw(on ? spec.carving : undefined, this.blocks.get(block)!.geometry.userData.faces); } }
   /** Warm highlight on the part in hand; the legs redden while they cannot bear the weight. */
   hold(part: Part | undefined, overload = 0) { for (const [block, mesh] of this.blocks) { const own = BLOCK_PART[block]; (mesh.material as THREE.Material).userData.held.value = own === 'legs' && overload > 0 ? -overload : part === own ? 1 : 0; } }
   setHeart(color: string | undefined, power: number) {

@@ -1,136 +1,121 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import './workshop.css';
 import { surfaceOf } from './golem3d';
-import { ESSENCES, MATS, MAT_NAME, emptyMix, mixTotal, nameOf, natureOf, natureOfBuild, type Essence, type Mat, type Mix, type Part } from './model';
+import { BODIES, BODY_NAME, ELEMENTS, ELEMENT_COLOR, ELEMENT_NAME, FLAWS, RUNES, RUNE_NAME, TRAITS, golemName, heartName, levelName, looksOf, statsFor, type Element, type Heart, type Mat } from './model';
 import { LAYERS, ORE_NAME, capacityOf, statsOf, weightOf, type Layer, type Ore, type SimEvent } from '../live-expedition-v0/sim';
-import { MAX_MADE, awaken, carve, editPart, free, learn, learnCore, loadShop, onBench, progress, recall, saveShop, send, setCore, sleep, startNext, takeApart, toBench, type Shop } from './shop';
-import { FIGURE, HIDDEN, KNOWN, SIGIL_NAME, type SigilKind } from './sigil';
-import { buzz, sound } from './sound';
-import { Stage, essenceColor, type Mode } from './stage';
+import { BODY_COST, HEART_BACK, HEART_COST, MAX_GOLEMS, awaken, breakUp, canForge, forge, freeBody, heartOf, holderOf, learn, loadShop, mount, onBench, progress, recall, saveShop, send, setBody, setRune, sleep, startNext, takeApart, toBench, type Shop, type TripReport } from './shop';
+import { FIGURE } from './sigil';
+import { sound } from './sound';
+import { Stage, type Mode } from './stage';
 
-const FULL = 10; const POUR = 2.7;
-const LAYER_ORE: Record<Layer, string> = { 1: '霊木・石', 2: '鉄・石', 3: '歪み結晶' }; const ORES: Ore[] = ['wood', 'stone', 'iron', 'crystal']; const ORE_DOT: Record<Ore, string> = { wood: '#b0834c', stone: '#a39e94', iron: '#8fa3b8', crystal: '#7fd0ff' };
+const LAYER_NOTE: Record<Layer, string> = { 1: '近い・落石', 2: '遠い・歪み', 3: '瓦礫・強い歪み' }; const ORES: Ore[] = ['wood', 'stone', 'iron', 'crystal'];
+const ORE_DOT: Record<Ore, string> = { wood: '#b0834c', stone: '#a39e94', iron: '#8fa3b8', crystal: '#7fd0ff' };
 const WHY = { LOAD: '荷が満ちて戻った', WORN: '回収機能が限界を割って戻った', EMPTY: '掘る物が尽きて戻った', RECALL: '呼び戻した' } as const;
-const ESSENCE_NAME: Record<Essence, string> = { fire: '火', water: '水', wind: '風', earth: '地', warp: '歪' };
-const pathOf = (kind: SigilKind, size = 40) => FIGURE[kind].path.map(([x, y], i) => `${i ? 'L' : 'M'}${(x * size).toFixed(1)} ${(y * size).toFixed(1)}`).join('');
-interface Banner { id: number; mark: string; text?: string; fresh?: boolean; color: string }
+const tint = (color: string) => ({ '--c': color } as React.CSSProperties);
+const viewOf = (shop: Shop, golem = onBench(shop)) => { const heart = heartOf(shop, golem); return { build: looksOf(golem.body, golem.rune, heart), power: statsFor(golem.body, golem.rune, heart).power }; };
+
+const HeartCard: React.FC<{ heart: Heart; note?: string; onBreak?: () => void }> = ({ heart, note, onBreak }) => <section className="ws-heart" style={tint(ELEMENT_COLOR[heart.element])}>
+  <header><strong>{heartName(heart)}</strong><em>{note ?? (heart.runs ? `${heart.runs}度帰還` : '')}</em>{onBreak && <button type="button" onClick={onBreak}>分解（核+{HEART_BACK}）</button>}</header>
+  <dl>{([['攻撃力', heart.output], ['安定性', heart.stability]] as const).map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{levelName(value)}</dd><i><b style={{ width: `${value}%` }} /></i></div>)}</dl>
+  <ul><li><b>{TRAITS[heart.trait].name}</b><span>{TRAITS[heart.trait].note}</span></li><li><b>{FLAWS[heart.flaw].name}</b><span>{FLAWS[heart.flaw].note}</span></li></ul>
+</section>;
+
+/** What it achieved, then what went wrong: the two things the next making starts from. */
+const Report: React.FC<{ report: TripReport }> = ({ report }) => {
+  const got = [...ORES.map((ore) => [ORE_NAME[ore], report.cargo.filter((item) => item === ore).length, ORE_DOT[ore]] as const), ...ELEMENTS.map((id) => [`${ELEMENT_NAME[id]}の核`, report.found[id], ELEMENT_COLOR[id]] as const)].filter(([, count]) => count);
+  const harm = ([['歪みで膝をついた', report.toll.kneelHits, report.toll.kneel], ['落石に打たれた', report.toll.rockHits, report.toll.rock], ['働いて擦り減った', 0, report.toll.wear], ['熱で傷んだ', 0, report.toll.heat ?? 0]] as const).filter(([, , amount]) => amount >= 1).sort((a, b) => b[2] - a[2]).slice(0, 3);
+  return <div className="ws-report" data-lost={report.lost || undefined}>
+    <strong>{report.name}{report.lost ? 'は帰らなかった' : 'が帰った'}</strong>
+    <span>{report.lost ? `${LAYERS[report.x < 34 ? 1 : report.x < 66 ? 2 : 3].name}で崩れ、心臓も失われた` : `${report.reason ? WHY[report.reason] : ''}・${Math.round(report.time ?? 0)}秒`}{report.breaking ? `・瓦礫に${Math.round(report.breaking)}秒` : ''}</span>
+    {!report.lost && <span className="ws-haul">{got.length ? got.map(([name, count, color]) => <b key={name}><i style={{ background: color }} />{name} {count}</b>) : '手ぶら'}</span>}
+    {harm.map(([name, hits, amount]) => <span key={name} className="ws-cause"><span>{name}{hits ? ` ${hits}度` : ''}</span><i><b style={{ width: `${Math.min(100, amount)}%` }} /></i></span>)}
+  </div>;
+};
 
 export default function Workshop() {
   const canvasRef = useRef<HTMLCanvasElement>(null); const benchRef = useRef<HTMLDivElement>(null); const stageRef = useRef<Stage | null>(null);
-  const [shop, setShop] = useState<Shop>(loadShop); const shopRef = useRef(shop);
-  const [mode, setMode] = useState<Mode>('shape'); const [mat, setMat] = useState<Mat>('iron'); const matRef = useRef(mat); matRef.current = mat;
-  const [focus, setFocus] = useState<Part>(); const [guide, setGuide] = useState<SigilKind>(); const [banner, setBanner] = useState<Banner>(); const [short, setShort] = useState<Mat>();
-  const [mix, setMix] = useState<Mix>(emptyMix); const mixRef = useRef(mix); const pouring = useRef<Essence | undefined>(undefined); const [orb, setOrb] = useState<Mix>(); const [charge, setCharge] = useState(0); const [busy, setBusy] = useState(false); const [on, setOn] = useState(true); const [broken, setBroken] = useState(false);
-  const [mirror, setMirror] = useState(false); const mirrorRef = useRef(mirror); mirrorRef.current = mirror;
-  const [reading, setReading] = useState(false); const [sure, setSure] = useState(false);
-  const [hint, setHint] = useState<{ x: number; y: number; tx?: number; ty?: number; kind: string }>();
+  const [shop, setShop] = useState<Shop>(loadShop); const shopRef = useRef(shop); const [mode, setMode] = useState<Mode>('heart'); const [pick, setPick] = useState<string>(); const [busy, setBusy] = useState(false);
+  const [mirror, setMirror] = useState(false); const mirrorRef = useRef(mirror); mirrorRef.current = mirror; const [reading, setReading] = useState(false); const [sure, setSure] = useState(false); const [on, setOn] = useState(true); const [broken, setBroken] = useState(false);
 
-  const commit = useCallback((next: Shop, changed: Part[] = []) => { shopRef.current = next; setShop(next); const made = onBench(next); stageRef.current?.sync(made.build, made.awake, changed); saveShop(next); }, []);
-  const announce = useCallback((mark: string, color: string, text?: string, fresh?: boolean) => setBanner({ id: Date.now(), mark, color, text, fresh }), []);
-  const lack = useCallback((which: Mat) => { setShort(which); window.setTimeout(() => setShort(undefined), 500); }, []);
-
+  const commit = useCallback((next: Shop) => { const same = next.bench === shopRef.current.bench; shopRef.current = next; setShop(next); saveShop(next); if (same) { const { build, power } = viewOf(next); stageRef.current?.sync(build, onBench(next).awake, power); } }, []);
   useEffect(() => {
     let stage: Stage;
-    try {
-      stage = new Stage(canvasRef.current!, {
-        resize(part, girth, length) { const now = shopRef.current; const next = editPart(now, part, { girth, length }); if (next === now) { lack(onBench(now).build.parts[part].mat); return false; } commit(learn(next, 'shape'), part === 'torso' ? ['torso'] : [part]); return true; },
-        paint(part) { const now = shopRef.current; const spec = onBench(now).build.parts[part]; if (spec.mat === matRef.current) return false; const next = editPart(now, part, { mat: matRef.current }); if (next === now) { lack(matRef.current); sound.refuse(); return false; } commit(learn(next, 'paint'), [part]); return true; },
-        carve(part, block, reading, strokes) { const now = shopRef.current; const fresh = !now.sigils.includes(reading.kind); commit(learn(carve(now, part, { ...reading, mesh: block, strokes }), 'carve')); setGuide(undefined); announce(SIGIL_NAME[reading.kind], '#8ff5df', undefined, fresh); },
-        seat() { const core = orbRef.current; if (!core) return; setOrb(undefined); orbRef.current = undefined; mixRef.current = emptyMix(); setMix(mixRef.current); stageRef.current?.setMix(undefined, 0); commit(learn(setCore(shopRef.current, core), 'core')); },
-        focus(part) { setFocus(part); if (!part) setGuide(undefined); else if (!shopRef.current.knows.includes('carve')) setGuide('guard'); },
-        woke(stood) { setBusy(false); if (stood) { const next = awaken(learn(shopRef.current, 'wake')); commit(next); } else announce('崩', '#ff7a52', '脚が重さに耐えられなかった'); },
-        visit(id) { const next = toBench(shopRef.current, id); shopRef.current = next; setShop(next); saveShop(next); },
-      });
-    } catch { setBroken(true); return undefined; }
+    try { stage = new Stage(canvasRef.current!, { woke: () => { setBusy(false); commit(awaken(learn(shopRef.current, 'wake'))); }, visit: (id) => commit(toBench(shopRef.current, id)) }); } catch { setBroken(true); return undefined; }
     stageRef.current = stage; if ((import.meta as unknown as { env?: { DEV?: boolean } }).env?.DEV) (window as unknown as { __stage: Stage }).__stage = stage;
     return () => { stage.dispose(); stageRef.current = null; };
-  }, [announce, commit, lack]);
-  const orbRef = useRef<Mix | undefined>(undefined);
-
-  // Swap figures when another golem comes to the bench.
-  useEffect(() => { const stage = stageRef.current; if (!stage) return; const made = onBench(shopRef.current); stage.setBench(made.build, made.awake); stage.dropOrb(); orbRef.current = undefined; setOrb(undefined); mixRef.current = emptyMix(); setMix(mixRef.current); stage.setMix(undefined, 0); setMode('shape'); stage.setMode('shape'); setSure(false); }, [shop.bench]);
-  useEffect(() => { stageRef.current?.setRack(shop.made.filter((item) => item.id !== shop.bench && item.id !== shop.away?.id)); }, [shop.made, shop.bench, shop.away?.id]);
+  }, [commit]);
+  useEffect(() => { const { build, power } = viewOf(shopRef.current); stageRef.current?.setBench(build, onBench(shopRef.current).awake, power); setSure(false); setBusy(false); }, [shop.bench]);
+  useEffect(() => { stageRef.current?.setRack(shop.golems.filter((golem) => golem.id !== shop.bench && golem.id !== shop.away?.id).map((golem) => ({ id: golem.id, build: viewOf(shop, golem).build, awake: golem.awake }))); }, [shop.golems, shop.hearts, shop.bench, shop.away?.id]);
   useEffect(() => { stageRef.current?.look2(mirror ? 'mirror' : 'bench'); }, [mirror]);
-  useEffect(() => { const el = benchRef.current; if (!el) return undefined; const watch = new ResizeObserver(() => stageRef.current?.setInset(el.offsetHeight)); watch.observe(el); stageRef.current?.setInset(el.offsetHeight); return () => watch.disconnect(); }, []);
-  useEffect(() => { if (!banner) return undefined; const timer = window.setTimeout(() => setBanner(undefined), banner.text ? 2600 : 1700); return () => window.clearTimeout(timer); }, [banner]);
+  useEffect(() => { const el = benchRef.current; if (!el) return undefined; const measure = () => { const side = window.matchMedia('(orientation: landscape) and (max-height: 560px)').matches; stageRef.current?.setInset(side ? 0 : el.offsetHeight, side ? el.offsetWidth : 0); }; const watch = new ResizeObserver(measure); watch.observe(el); measure(); return () => watch.disconnect(); }, []);
 
-  const made = onBench(shop); const { build, awake } = made; const nature = useMemo(() => natureOfBuild(build), [build]); const knows = (what: string) => shop.knows.includes(what);
-
-  // Pouring, charging and the wordless hints share one clock.
+  // The expedition runs on its own; the workshop only listens.
   useEffect(() => {
-    let frame = 0; let last = performance.now(); let beat = 0; let kept = 0;
+    let frame = 0; let beat = 0; let kept = 0;
     const tick = (now: number) => {
-      frame = requestAnimationFrame(tick); const dt = Math.min(0.05, (now - last) / 1000); last = now; const stage = stageRef.current; if (!stage) return;
-      const abroad = shopRef.current.away; if (abroad) { const at = Date.now(); const next = progress(shopRef.current, (at - abroad.at) / 1000, at, at - abroad.at < 1000 ? (event: SimEvent) => stage.tell(event) : undefined); shopRef.current = next; if (!next.away) { saveShop(next); setShop(next); if (mirrorRef.current) setReading(true); setMirror(false); stage.follow(undefined); if (next.report?.lost) sound.fail(); else sound.seat(); } else stage.follow({ id: next.away.id, build: next.made.find((item) => item.id === next.away!.id)!.build, world: next.away.world }); if (next.away && now - kept > 2000) { kept = now; saveShop(next); } }
-      const essence = pouring.current; const total = mixTotal(mixRef.current);
-      if (essence && total < FULL) { const next = { ...mixRef.current, [essence]: mixRef.current[essence] + Math.min(POUR * dt, FULL - total) }; mixRef.current = next; setMix(next); const level = mixTotal(next) / FULL; stage.setMix(next, level, essenceColor(essence)); sound.pour(level, true);
-        if (mixTotal(next) >= FULL - 0.001) { pouring.current = undefined; sound.pour(0, false); stage.setMix(next, 1); window.setTimeout(() => { if (!stageRef.current) return; const core = natureOf(next); orbRef.current = next; setOrb(next); stageRef.current.setMix(next, 0.12); stageRef.current.condense(next); const fresh = !shopRef.current.cores.includes(core.id) && core.id !== 'mud'; commit(learnCore(shopRef.current, next)); announce(core.name, core.color, undefined, fresh); }, 480); } }
-      if (now - beat > 90) { beat = now; setCharge(stage.chargeLevel); const s = shopRef.current; if (s.away) setShop(s); const has = (w: string) => s.knows.includes(w); const b = onBench(s); let next: typeof hint;
-        if (!b.awake && !mirrorRef.current) { if (modeRef.current === 'shape' && !has('shape')) { const p = stage.point('arm'); next = p && { ...p, kind: 'pull' }; } else if (modeRef.current === 'carve' && !has('carve') && !focusRef.current) { const p = stage.point('chest'); next = p && { ...p, kind: 'tap' }; } else if (modeRef.current === 'core' && orbRef.current && !has('core')) { const p = stage.point('orb'); const q = stage.point('socket'); next = p && q && { ...p, tx: q.x - p.x, ty: q.y - p.y, kind: 'carry' }; } }
-        setHint(next); }
+      frame = requestAnimationFrame(tick); const stage = stageRef.current; const { away } = shopRef.current; if (!stage || !away) return;
+      const at = Date.now(); const next = progress(shopRef.current, (at - away.at) / 1000, at, at - away.at < 1000 ? (event: SimEvent) => stage.tell(event) : undefined); shopRef.current = next;
+      if (!next.away) { saveShop(next); setShop(next); if (mirrorRef.current) setReading(true); setMirror(false); stage.follow(undefined); if (next.report?.lost) sound.fail(); else sound.seat(); return; }
+      const golem = next.golems.find((item) => item.id === next.away!.id)!; stage.follow({ id: golem.id + golem.heart, build: viewOf(next, golem).build, world: next.away.world });
+      if (now - beat > 120) { beat = now; setShop(next); } if (now - kept > 2000) { kept = now; saveShop(next); }
     };
     frame = requestAnimationFrame(tick); return () => cancelAnimationFrame(frame);
-  }, [announce, commit]);
-  const modeRef = useRef(mode); modeRef.current = mode; const focusRef = useRef(focus); focusRef.current = focus;
+  }, []);
 
-  const go = (next: Mode) => { sound.wake(); sound.tap(); setMode(next); setGuide(undefined); stageRef.current?.setMode(next); };
-  const startPour = (essence: Essence) => (e: React.PointerEvent) => { e.preventDefault(); sound.wake(); (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId); if (orbRef.current || onBench(shopRef.current).build.core) return; pouring.current = essence; buzz(8); };
-  const stopPour = () => { if (!pouring.current) return; pouring.current = undefined; sound.pour(0, false); stageRef.current?.setMix(mixRef.current, mixTotal(mixRef.current) / FULL); };
-  const spill = () => { mixRef.current = emptyMix(); setMix(mixRef.current); orbRef.current = undefined; setOrb(undefined); stageRef.current?.dropOrb(); stageRef.current?.setMix(undefined, 0); if (build.core) commit(setCore(shopRef.current, undefined)); sound.fail(); };
-  const hold = (e: React.PointerEvent) => { e.preventDefault(); sound.wake(); (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId); if (!build.core) return; setGuide(undefined); stageRef.current?.setCharging(true); };
-  const letGo = () => { const stage = stageRef.current; if (!stage) return; stage.setCharging(false); };
-  useEffect(() => { if (charge >= 0.97) setBusy(true); }, [charge]);
+  const golem = onBench(shop); const heart = heartOf(shop, golem); const stats = statsFor(golem.body, golem.rune, heart); const { awake } = golem; const { orders, report } = shop; const knows = (what: string) => shop.knows.includes(what);
+  const picked = shop.hearts.find((item) => item.id === pick); const abroad = shop.away?.world.golems[0]; const trip = abroad?.trip; const here = shop.golems.filter((item) => item.id !== shop.away?.id); const isAway = (id: string) => !!shop.away && holderOf(shop, id)?.id === shop.away.id;
+  const swatches = useMemo(() => Object.fromEntries(BODIES.map((id) => [id, typeof document === 'undefined' ? '' : `url(${(surfaceOf(id).map.image as HTMLCanvasElement).toDataURL('image/jpeg', 0.8)})`])) as Record<Mat, string>, []);
 
-  const swap = (fresh: Shop) => { shopRef.current = fresh; setShop(fresh); saveShop(fresh); };
-  const depart = () => { const now = Date.now(); const next = send(learn(shopRef.current, 'send'), now); if (!next.away) return; swap(next); const item = next.made.find((other) => other.id === next.away!.id)!; stageRef.current?.follow({ id: item.id, build: item.build, world: next.away.world }); setMirror(true); sound.bell('haste', 0.9); };
-  const abroad = shop.away?.world.golems[0]; const trip = abroad?.trip; const report = shop.report; const here = shop.made.filter((item) => item.id !== shop.away?.id);
-
-  const poured = mixTotal(mix); const core = build.core && natureOf(build.core); const swatches = useMemo(() => Object.fromEntries(MATS.map((id) => [id, typeof document === 'undefined' ? '' : `url(${(surfaceOf(id).map.image as HTMLCanvasElement).toDataURL('image/jpeg', 0.8)})`])) as Record<Mat, string>, []);
+  const go = (next: Mode) => { sound.wake(); sound.tap(); setMode(next); setPick(undefined); setReading(false); setSure(false); stageRef.current?.setMode(next); };
+  const make = (element: Element) => { if (busy) return; sound.wake(); const next = forge(learn(shopRef.current, 'forge'), element, Math.floor(Math.random() * 2 ** 31)); const born = next.hearts[next.hearts.length - 1]; if (next.hearts.length === shopRef.current.hearts.length) return; setBusy(true); setPick(undefined); commit(next); stageRef.current?.brew(born, () => { setPick(born.id); setBusy(false); }); };
+  const look = (item: Heart) => { sound.tap(); const same = pick === item.id; setPick(same ? undefined : item.id); stageRef.current?.show(same ? undefined : item); };
+  const fit = (item: Heart) => { if (busy) return; setMode('build'); setPick(undefined); stageRef.current?.setMode('build'); setBusy(true); stageRef.current?.seat(item, () => { setBusy(false); commit(mount(learn(shopRef.current, 'mount'), item.id)); }); };
+  const smash = (item: Heart) => { sound.shatter(); setPick(undefined); stageRef.current?.show(undefined); commit(breakUp(shopRef.current, item.id)); };
+  const wake = () => { sound.wake(); setBusy(true); stageRef.current?.wake(); };
+  const depart = () => { const next = send(learn(shopRef.current, 'send'), Date.now()); if (!next.away) return; commit(next); stageRef.current?.follow({ id: golem.id + golem.heart, build: viewOf(next, golem).build, world: next.away.world }); setMirror(true); sound.bell('speed', 0.9); };
   if (broken) return <div className="ws ws--broken">この端末では立体の工房を表示できません。</div>;
-  const orders = shop.orders; const next = !awake && !busy && (!knows('shape') ? undefined : !knows('carve') && !orb && !build.core && !poured ? 'carve' : !build.core && !orb && !knows('core') ? 'core' : build.core && !knows('wake') ? 'wake' : undefined);
 
-  return <div className="ws" data-near={focus && mode === 'carve' || undefined}>
-    <canvas ref={canvasRef} className="ws-canvas" aria-label="作業台。指で回し、つまんで形を変える" />
+  const shelf = (onPick: (item: Heart) => void, current?: string) => <div className="ws-shelf">{shop.hearts.map((item) => <button key={item.id} type="button" className="ws-orb" style={tint(ELEMENT_COLOR[item.element])} aria-pressed={current === item.id} data-in={holderOf(shop, item.id) ? true : undefined} disabled={busy || isAway(item.id)} aria-label={`${heartName(item)} 攻撃力${levelName(item.output)} 安定性${levelName(item.stability)}`} onClick={() => onPick(item)}><i /><span>{item.serial}</span><u><b style={{ width: `${item.output}%` }} /><b style={{ width: `${item.stability}%` }} /></u></button>)}</div>;
+  const reportOpen = !!report && reading && !mirror;
+
+  return <div className="ws">
+    <canvas ref={canvasRef} className="ws-canvas" aria-label="作業台のゴーレム。なぞると回る" />
     <header className="ws-top">
-      {!mirror && <dl className="ws-stats">{([['力', nature.power], ['守', nature.armor], ['速', nature.speed], ['荷', nature.carry]] as const).map(([name, value]) => <div key={name}><dt>{name}</dt><dd><i style={{ width: `${(value / 16) * 100}%` }} /></dd></div>)}</dl>}{mirror && trip && <div className="ws-stats ws-gauges"><div><span>荷</span><i><b style={{ width: `${(weightOf(trip.cargo) / capacityOf(statsOf(abroad!))) * 100}%` }} /></i></div><div data-low={abroad!.fn < abroad!.orders.keep || undefined}><span>回収機能</span><i><b style={{ width: `${abroad!.fn}%` }} /><u style={{ left: `${abroad!.orders.keep}%` }} /></i></div></div>}
+      {!mirror && <dl className="ws-stats">{([['力', stats.power], ['守', stats.armor], ['速', stats.mobility], ['荷', stats.work]] as const).map(([name, value]) => <div key={name}><dt>{name}</dt><dd><i style={{ width: `${Math.min(100, (value / 16) * 100)}%` }} /></dd></div>)}</dl>}
+      {mirror && trip && <div className="ws-stats ws-gauges"><div><span>荷</span><i><b style={{ width: `${(weightOf(trip.cargo) / capacityOf(statsOf(abroad!))) * 100}%` }} /></i></div><div data-low={abroad!.fn < abroad!.orders.keep || undefined}><span>回収機能</span><i><b style={{ width: `${abroad!.fn}%` }} /><u style={{ left: `${abroad!.orders.keep}%` }} /></i></div></div>}
       {trip && <button type="button" className="ws-mini ws-eye" data-low={abroad!.fn < abroad!.orders.keep || undefined} onClick={() => { sound.tap(); setMirror(!mirror); }} aria-label={mirror ? '工房へ戻る' : '遠見の鏡で見る'}><svg viewBox="0 0 40 40"><circle cx="20" cy="20" r="17" /><circle cx="20" cy="20" r="17" pathLength={100} strokeDasharray={`${abroad!.fn} 100`} className="ws-ring" /></svg><b>鏡</b></button>}
       {report && !reading && !trip && <button type="button" className="ws-mini ws-back" data-lost={report.lost || undefined} onClick={() => { sound.tap(); setReading(true); }}>{report.lost ? '未帰還' : '帰還'}</button>}
       <button type="button" className="ws-mini" aria-label={on ? '音を消す' : '音を出す'} data-off={!on || undefined} onClick={() => { sound.wake(); setOn(sound.toggle()); }}>♪</button>
     </header>
-
-    {!mirror && here.length > 1 && <nav className="ws-rack" aria-label="ゴーレムを選ぶ">{here.map((item) => { const heart = item.build.core && natureOf(item.build.core); return <button key={item.id} type="button" aria-pressed={item.id === shop.bench} data-awake={item.awake || undefined} disabled={busy} style={{ '--c': heart?.color ?? '#8d7a5c' } as React.CSSProperties} aria-label={`${nameOf(item.build)}を台に載せる`} onClick={() => { if (item.id === shopRef.current.bench) return; sound.tap(); setReading(false); swap(toBench(shopRef.current, item.id)); }}>{heart ? heart.name[0] : '・'}</button>; })}</nav>}
-
-    {banner && <div key={banner.id} className="ws-banner" style={{ '--c': banner.color } as React.CSSProperties}><b>{banner.mark}</b>{banner.fresh && <em>初めて</em>}{banner.text && <span>{banner.text}</span>}</div>}
-    {guide && focus && <svg className="ws-guide" viewBox="-60 -60 120 120" aria-hidden><path d={pathOf(guide)} /><path d={pathOf(guide)} pathLength={1} className="ws-trace" /></svg>}
-    {hint && !busy && <div className={`ws-hint ws-hint--${hint.kind}`} style={{ left: hint.x, top: hint.y, '--tx': `${hint.tx ?? 0}px`, '--ty': `${hint.ty ?? 0}px` } as React.CSSProperties} aria-hidden><i /></div>}
+    {!mirror && here.length > 1 && <nav className="ws-rack" aria-label="ゴーレムを選ぶ">{here.map((item) => { const inside = heartOf(shop, item); return <button key={item.id} type="button" aria-pressed={item.id === shop.bench} data-awake={item.awake || undefined} disabled={busy} style={tint(inside ? ELEMENT_COLOR[inside.element] : '#8d7a5c')} aria-label={`${golemName(item, inside)}を台に載せる`} onClick={() => { if (item.id === shopRef.current.bench) return; sound.tap(); setReading(false); commit(toBench(shopRef.current, item.id)); }}>{inside ? ELEMENT_NAME[inside.element] : '・'}</button>; })}</nav>}
 
     <div className="ws-bench" ref={benchRef}>
-      {mirror ? null : report && reading
-        ? <div className="ws-report" data-lost={report.lost || undefined}>
-          <strong>{report.name}{report.lost ? 'は帰らなかった' : 'が帰った'}</strong><span>{report.lost ? `${LAYERS[report.x < 34 ? 1 : report.x < 66 ? 2 : 3].name}で崩れ、材料ごと失われた` : report.reason && WHY[report.reason]}</span>
-          {!report.lost && <span className="ws-haul">{ORES.map((ore) => [ore, report.cargo.filter((item) => item === ore).length] as const).filter(([, count]) => count).map(([ore, count]) => <b key={ore}><i style={{ background: ORE_DOT[ore] }} />{ORE_NAME[ore]} {count}</b>)}{!report.cargo.length && '手ぶら'}</span>}
-          {([['脚が歪みに負けた', report.toll.kneelHits, report.toll.kneel], ['落石に打たれた', report.toll.rockHits, report.toll.rock], ['掘って擦り減った', 0, report.toll.wear]] as const).filter(([, , amount]) => amount >= 1).sort((a, b) => b[2] - a[2]).map(([name, hits, amount]) => <span key={name} className="ws-cause"><span>{name}{hits ? ` ${hits}度` : ''}</span><i><b style={{ width: `${Math.min(100, amount)}%` }} /></i></span>)}
-        </div>
-        : awake
-        ? <><strong className="ws-name">{nameOf(build)}</strong><div className="ws-tray ws-tray--orders">{([1, 2, 3] as Layer[]).map((layer) => <button key={layer} type="button" className="ws-dest" aria-pressed={orders.layer === layer} onClick={() => { sound.tap(); swap({ ...shopRef.current, orders: { ...orders, layer } }); }}><span>{LAYERS[layer].name}</span><small>{LAYER_ORE[layer]}</small></button>)}</div>
-          <label className="ws-keep"><span>荷が満ちるか、回収機能が <b>{orders.keep}%</b> を割ったら戻れ</span><input type="range" min={10} max={80} step={5} value={orders.keep} onChange={(e) => swap({ ...shopRef.current, orders: { ...orders, keep: Number(e.target.value) } })} aria-label="引き返す回収機能の割合" /></label></>
-        : mode === 'shape' ? <div className="ws-tray">{MATS.map((id) => { const left = free(shop, id); return <button key={id} type="button" className="ws-lump" aria-pressed={mat === id} data-short={short === id || undefined} onClick={() => { sound.wake(); sound.work(id, true); setMat(id); }}><i style={{ backgroundImage: swatches[id] }} /><span>{MAT_NAME[id]}</span><small>{id === 'clay' ? '∞' : left}</small></button>; })}</div>
-        : mode === 'carve' ? <div className="ws-tray ws-tray--sigils">{[...KNOWN, ...HIDDEN].map((kind) => shop.sigils.includes(kind)
-            ? <button key={kind} type="button" className="ws-sigil" aria-pressed={guide === kind} disabled={!focus} onClick={() => { sound.tap(); setGuide(guide === kind ? undefined : kind); }}><svg viewBox="-52 -52 104 104"><path d={pathOf(kind)} /></svg><span>{SIGIL_NAME[kind]}</span></button>
-            : <div key={kind} className="ws-sigil ws-sigil--unknown" aria-label={shop.seen.includes(kind) ? '遺跡で見た刻印' : 'まだ知らない刻印'}>{shop.seen.includes(kind) ? <svg viewBox="-52 -52 104 104"><path d={pathOf(kind)} /></svg> : <b>？</b>}</div>)}</div>
-        : <div className="ws-tray">{core && !orb
-            ? <div className="ws-core" style={{ '--c': core.color } as React.CSSProperties}><i /><strong>{core.name}の炉心</strong><button type="button" onClick={spill}>取り出す</button></div>
-            : <>{ESSENCES.filter((id) => id !== 'warp' || shop.stock.crystal > 0).map((id) => <button key={id} type="button" className="ws-flask" style={{ '--c': essenceColor(id), '--fill': `${(mix[id] / FULL) * 100}%` } as React.CSSProperties} data-hint={!knows('core') && poured === 0 ? true : undefined} disabled={!!orb} onPointerDown={startPour(id)} onPointerUp={stopPour} onPointerCancel={stopPour} onContextMenu={(e) => e.preventDefault()}><i /><span>{ESSENCE_NAME[id]}</span></button>)}{(poured > 0) && <button type="button" className="ws-spill" onClick={spill} aria-label="坩堝を空ける">空</button>}</>}</div>}
+      {mirror ? null : reportOpen ? <Report report={report} />
+        : mode === 'heart' ? <>
+          {shop.hearts.length > 0 && shelf(look, pick)}
+          {picked ? <HeartCard heart={picked} note={holderOf(shop, picked.id) ? '搭載中' : undefined} onBreak={holderOf(shop, picked.id) ? undefined : () => smash(picked)} /> : !knows('forge') && <p className="ws-empty">核{HEART_COST}つから心臓を1つ作る。同じ核でも、同じ物は二つとできない。</p>}
+          <div className="ws-tray">{ELEMENTS.map((id) => <button key={id} type="button" className="ws-pick ws-element" style={tint(ELEMENT_COLOR[id])} data-hint={!knows('forge') || undefined} disabled={busy || !canForge(shop, id)} aria-label={`${ELEMENT_NAME[id]}の心臓を作る。核は残り${shop.cores[id]}`} onClick={() => make(id)}><i /><span>{ELEMENT_NAME[id]}</span><small>{shop.cores[id]}</small></button>)}</div>
+        </> : awake ? <>
+          <div className="ws-title"><button type="button" onClick={() => { sound.tap(); commit(sleep(shopRef.current)); }}>組み替え</button><strong className="ws-name">{golemName(golem, heart)}</strong>
+            {shop.golems.length < MAX_GOLEMS ? <button type="button" onClick={() => { sound.tap(); commit(startNext(shopRef.current)); }}>次の一体</button> : <button type="button" data-sure={sure || undefined} onClick={() => { if (!sure) { sound.tap(); setSure(true); return; } sound.shatter(); commit(takeApart(shopRef.current, golem.id)); }}>{sure ? '本当に？' : '解体'}</button>}</div>
+          {heart && <p className="ws-gist"><b>{TRAITS[heart.trait].name}</b><b>{FLAWS[heart.flaw].name}</b></p>}
+          <div className="ws-tray ws-tray--orders">{([1, 2, 3] as Layer[]).map((layer) => <button key={layer} type="button" className="ws-dest" aria-pressed={orders.layer === layer} onClick={() => { sound.tap(); commit({ ...shopRef.current, orders: { ...orders, layer } }); }}><span>{LAYERS[layer].name}</span><small>{LAYER_NOTE[layer]}</small></button>)}</div>
+          <label className="ws-keep"><span>荷が満ちるか、回収機能が <b>{orders.keep}%</b> を割ったら戻れ</span><input type="range" min={10} max={80} step={5} value={orders.keep} onChange={(e) => commit({ ...shopRef.current, orders: { ...orders, keep: Number(e.target.value) } })} aria-label="引き返す回収機能の割合" /></label>
+        </> : <>
+          <div className="ws-tray">{BODIES.map((id) => <button key={id} type="button" className="ws-pick" aria-pressed={golem.body === id} disabled={busy || (golem.body !== id && freeBody(shop, id) < BODY_COST)} onClick={() => { sound.wake(); commit(setBody(shopRef.current, id)); }}><i style={{ backgroundImage: swatches[id] }} /><span>{BODY_NAME[id]}</span></button>)}</div>
+          <div className="ws-tray">{RUNES.map((id) => <button key={id} type="button" className="ws-pick" aria-pressed={golem.rune === id} disabled={busy} onClick={() => { sound.wake(); sound.bell(id, 0.8); commit(setRune(shopRef.current, id)); }}><svg viewBox="-52 -52 104 104" aria-hidden><path d={FIGURE[id].map(([x, y], i) => `${i ? 'L' : 'M'}${(x * 40).toFixed(1)} ${(y * 40).toFixed(1)}`).join('')} /></svg><span>{RUNE_NAME[id]}</span></button>)}</div>
+          {shop.hearts.length ? shelf((item) => { if (item.id === golem.heart) { sound.tap(); commit(mount(shopRef.current, undefined)); } else fit(item); }, golem.heart) : <p className="ws-empty">心臓がまだない</p>}
+          {heart && <p className="ws-gist"><b>{TRAITS[heart.trait].name}</b><b>{FLAWS[heart.flaw].name}</b></p>}
+        </>}
 
-      {mirror ? <nav className="ws-nav ws-nav--mirror"><button type="button" disabled={trip?.dir === -1} onClick={() => { sound.tap(); swap(recall(shopRef.current)); }}>{trip?.dir === -1 ? '帰路' : '呼び戻す'}</button><button type="button" className="ws-main" onClick={() => { sound.tap(); setMirror(false); }}>工房へ</button></nav>
-        : report && reading ? <nav className="ws-nav ws-nav--one"><button type="button" className="ws-main" onClick={() => { sound.tap(); setReading(false); swap({ ...shopRef.current, report: undefined }); }}>{report.lost ? '作り直す' : '受け取る'}</button></nav>
-        : awake
-        ? <nav className="ws-nav ws-nav--made"><button type="button" onClick={() => { commit(sleep(shopRef.current)); go('shape'); }}>手直し</button>{shop.made.length < MAX_MADE ? <button type="button" onClick={() => { sound.tap(); swap(startNext(shopRef.current)); }}>次の一体</button>
-              : <button type="button" data-sure={sure || undefined} onClick={() => { if (!sure) { sound.tap(); setSure(true); return; } sound.shatter(); swap(takeApart(shopRef.current, made.id)); }}>{sure ? '本当に？' : '解体'}</button>}<button type="button" className="ws-main" disabled={!!shop.away} data-hint={!knows('send') || undefined} onClick={depart}>{shop.away ? '遠征中' : '送り出す'}</button></nav>
-        : <nav className="ws-nav" data-busy={busy || undefined}>
-            {([['shape', '形'], ['carve', '刻印'], ['core', '炉心']] as const).map(([id, label]) => <button key={id} type="button" aria-pressed={mode === id} data-hint={next === id && mode !== id || undefined} disabled={busy} onClick={() => go(id)}>{label}</button>)}
-            <button type="button" className="ws-wake" disabled={!build.core || busy} data-hint={next === 'wake' || undefined} style={{ '--charge': charge } as React.CSSProperties} onPointerDown={hold} onPointerUp={letGo} onPointerCancel={letGo} onContextMenu={(e) => e.preventDefault()}><i /><span>目覚め</span></button>
-          </nav>}
+      {mirror ? <nav className="ws-nav ws-nav--mirror"><button type="button" disabled={trip?.dir === -1} onClick={() => { sound.tap(); commit(recall(shopRef.current)); }}>{trip?.dir === -1 ? '帰路' : '呼び戻す'}</button><button type="button" className="ws-main" onClick={() => { sound.tap(); setMirror(false); }}>工房へ</button></nav>
+        : reportOpen ? <nav className="ws-nav ws-nav--two">{([['heart', '心臓を作る'], ['build', '組み立てる']] as const).map(([id, label]) => <button key={id} type="button" className="ws-main" onClick={() => { go(id); commit({ ...shopRef.current, report: undefined }); }}>{label}</button>)}</nav>
+        : <nav className="ws-nav">
+          {([['heart', '心臓'], ['build', '組み立て']] as const).map(([id, label]) => <button key={id} type="button" aria-pressed={mode === id} disabled={busy} onClick={() => go(id)}>{label}</button>)}
+          {mode === 'heart' ? <button type="button" className="ws-main" disabled={busy || !picked || isAway(picked.id) || picked.id === golem.heart} data-hint={(picked && !knows('mount')) || undefined} onClick={() => picked && fit(picked)}>搭載する</button>
+            : awake ? <button type="button" className="ws-main" disabled={!!shop.away} data-hint={!knows('send') || undefined} onClick={depart}>{shop.away ? '遠征中' : '送り出す'}</button>
+            : <button type="button" className="ws-main" disabled={!heart || busy} data-hint={(heart && !busy && !knows('wake')) || undefined} onClick={wake}>目覚め</button>}
+        </nav>}
     </div>
   </div>;
 }

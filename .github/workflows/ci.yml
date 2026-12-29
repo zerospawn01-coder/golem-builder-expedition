@@ -46,6 +46,9 @@ jobs:
       - name: Verify Live Expedition contracts
         run: pnpm verify:live-expedition
 
+      - name: Verify Workshop contracts
+        run: pnpm verify:workshop
+
       - name: Verify fabrication transaction
         run: pnpm verify:fabrication
 

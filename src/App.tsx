@@ -20,6 +20,7 @@ import {
   generateGolemName,
 } from './data/gameData';
 const GravityDepthExperiment = React.lazy(() => import('./experiments/gravity-depth-v0/GravityDepthExperiment'));
+const Workshop = React.lazy(() => import('./experiments/workshop-v0/Workshop'));
 const LiveExpedition = React.lazy(() => import('./experiments/live-expedition-v0/LiveExpedition'));
 import { fabricateGolem } from './domain/fabrication';
 import {
@@ -48,6 +49,9 @@ function createTelemetryId(prefix: string): string {
 export default function App() {
   if (new URLSearchParams(window.location.search).get('experiment') === 'GRAVITY_DEPTH_V0') {
     return <React.Suspense fallback={<div className="min-h-screen bg-[#0b0907]" />}><GravityDepthExperiment /></React.Suspense>;
+  }
+  if (new URLSearchParams(window.location.search).get('experiment') === 'WORKSHOP_V0') {
+    return <React.Suspense fallback={<div className="min-h-screen bg-[#0b0806]" />}><Workshop /></React.Suspense>;
   }
   if (new URLSearchParams(window.location.search).get('experiment') === 'LIVE_EXPEDITION_V0') {
     return <React.Suspense fallback={<div className="min-h-screen bg-[#0b0806]" />}><LiveExpedition /></React.Suspense>;

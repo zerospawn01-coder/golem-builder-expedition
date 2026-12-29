@@ -14,6 +14,7 @@
     "verify:c-ui": "tsx scripts/verify-c-ui.ts",
     "verify:damage": "tsx scripts/verify-damage-consistency.ts",
     "verify:gravity-depth": "tsx scripts/verify-gravity-depth-v0.ts",
+    "verify:live-expedition": "tsx scripts/verify-live-expedition-v0.ts",
     "verify:fabrication": "tsx scripts/verify-fabrication.ts",
     "audit:multi-path-ruins-v1": "tsx scripts/audit-multi-path-ruins-v1.ts",
     "verify:r2-blueprints": "tsx scripts/verify-r2-blueprint-library.ts",

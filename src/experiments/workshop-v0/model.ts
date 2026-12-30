@@ -30,7 +30,7 @@ export const TRAITS: Record<Trait, { name: string; note: string }> = {
   surge: { name: '瞬間的な出力増加', note: '動き出してしばらく、掘る・砕く・戦うが強い' },
   steady: { name: '長時間の稼働', note: '働いても擦り減りにくい' },
   mender: { name: '自己修復', note: '動きながら少しずつ直る' },
-  light: { name: '歪みへの耐性', note: '重い体でも膝をつきにくい' },
+  light: { name: '歪みへの耐性', note: '歪みの中でも足が鈍らず、傷みにくい' },
 };
 export const FLAWS: Record<Flaw, { name: string; note: string }> = {
   overheat: { name: '過熱しやすい', note: '長く動くと、熱で自分が傷む' },
@@ -95,7 +95,7 @@ export function madeOf(body: Mat, rune: RuneType, heart: Heart): Made {
     poise: 1.05 - 0.75 * (heart.stability / 100),
     shock: heart.flaw === 'brittle' ? 1.7 : 1, burst: heart.flaw === 'dull' ? 0.65 : 1, drag: heart.flaw === 'drag' ? 0.4 : 0,
     lift: heart.trait === 'light' ? 0.45 : 0, mend: heart.trait === 'mender' ? 0.3 : 0,
-    ...(heart.trait === 'surge' ? { surge: { seconds: 40, by: 1.8 } } : {}), ...(heart.flaw === 'overheat' ? { heat: { after: 55, rate: 1.0 } } : {}),
+    ...(heart.trait === 'surge' ? { surge: { seconds: 40, by: 1.8 } } : {}), ...(heart.flaw === 'overheat' ? { heat: { after: 55, rate: 1 } } : {}),
   };
 }
 export const golemName = (golem: Golem, heart?: Heart) => (heart ? `${ELEMENT_NAME[heart.element]}の${BODY_NAME[golem.body]}人形 ${String(heart.serial).padStart(3, '0')}` : `${BODY_NAME[golem.body]}人形`);

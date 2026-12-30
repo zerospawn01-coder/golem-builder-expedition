@@ -8,7 +8,7 @@ import { FIGURE } from './sigil';
 import { sound } from './sound';
 import { Stage, type Mode } from './stage';
 
-const LAYER_NOTE: Record<Layer, string> = { 1: '牙獣・落石', 2: 'トロール・歪み', 3: '守護像・強い歪み' }; const ORES: Ore[] = ['wood', 'stone', 'iron', 'crystal'];
+const LAYER_NOTE: Record<Layer, string> = { 1: '安全', 2: '牙獣・歪み', 3: 'トロール・守護像' }; const ORES: Ore[] = ['wood', 'stone', 'iron', 'crystal'];
 const ORE_DOT: Record<Ore, string> = { wood: '#b0834c', stone: '#a39e94', iron: '#8fa3b8', crystal: '#7fd0ff' };
 const WHY = { LOAD: '荷が満ちて戻った', WORN: '回収機能が限界を割って戻った', EMPTY: '掘る物が尽きて戻った', RECALL: '呼び戻した' } as const;
 const tint = (color: string) => ({ '--c': color } as React.CSSProperties);
@@ -23,7 +23,7 @@ const HeartCard: React.FC<{ heart: Heart; note?: string; onBreak?: () => void }>
 /** What it achieved, then what went wrong: the two things the next making starts from. */
 const Report: React.FC<{ report: TripReport }> = ({ report }) => {
   const got = [...ORES.map((ore) => [ORE_NAME[ore], report.cargo.filter((item) => item === ore).length, ORE_DOT[ore]] as const), ...ELEMENTS.map((id) => [`${ELEMENT_NAME[id]}の核`, report.found[id], ELEMENT_COLOR[id]] as const)].filter(([, count]) => count);
-  const harm = ([...(report.foes ?? []).filter((foe) => foe.hits).length ? [['敵に打たれた', report.foes!.reduce((sum, foe) => sum + foe.hits, 0), report.toll.foe ?? 0] as const] : [], ['歪みで膝をついた', report.toll.kneelHits, report.toll.kneel], ['落石に打たれた', report.toll.rockHits, report.toll.rock], ['働いて擦り減った', 0, report.toll.wear], ['熱で傷んだ', 0, report.toll.heat ?? 0]] as const).filter(([, , amount]) => amount >= 1).sort((a, b) => b[2] - a[2]).slice(0, 3);
+  const harm = ([...(report.foes ?? []).filter((foe) => foe.hits).length ? [['敵に打たれた', report.foes!.reduce((sum, foe) => sum + foe.hits, 0), report.toll.foe ?? 0] as const] : [], ['歪みの重さに傷んだ', 0, report.toll.kneel], ['落石に打たれた', report.toll.rockHits, report.toll.rock], ['働いて擦り減った', 0, report.toll.wear], ['熱で傷んだ', 0, report.toll.heat ?? 0]] as const).filter(([, , amount]) => amount >= 1).sort((a, b) => b[2] - a[2]).slice(0, 3);
   return <div className="ws-report" data-lost={report.lost || undefined}>
     <strong>{report.name}{report.lost ? 'は帰らなかった' : 'が帰った'}</strong>
     <span>{report.lost ? `${LAYERS[report.x < 34 ? 1 : report.x < 66 ? 2 : 3].name}で崩れ、心臓も失われた` : `${report.reason ? WHY[report.reason] : ''}・${Math.round(report.time ?? 0)}秒`}{report.breaking ? `・瓦礫に${Math.round(report.breaking)}秒` : ''}</span>

@@ -51,20 +51,29 @@ const rate = (list: TripReport[]) => list.reduce((sum, r) => sum + (r.lost ? 0 :
 const burst = heart(80, 30, 'surge', 'overheat'); const long = heart(50, 78, 'steady', 'dull');
 const near = [run(burst, 'wood', 'regen', 1, 40), run(long, 'wood', 'regen', 1, 40)]; assert.ok(rate(near[0]) > rate(near[1]) * 1.2, `close by, the fierce heart brings more home (${rate(near[0]).toFixed(2)} / ${rate(near[1]).toFixed(2)})`);
 const bestOf = (h: Heart) => Math.max(...(['speed', 'regen'] as RuneType[]).flatMap((rune) => [30, 45, 60].map((keep) => run(h, 'wood', rune, 3, keep).reduce((sum, r) => sum + (r.lost ? 0 : r.cargo.length), 0) / 12))); const deep = [bestOf(burst), bestOf(long)];
-assert.ok(deep[1] >= deep[0] * 1.5, `deep down, whatever body carries it, the calm heart brings more home (${deep[0].toFixed(1)} / ${deep[1].toFixed(1)})`);
+// A fierce heart can still make a quick raid in the lightest, fastest body; the calm one does not need that.
+const across = (h: Heart) => { const all = BODIES.flatMap((body) => (['attack', 'defense', 'speed', 'regen'] as RuneType[]).flatMap((rune) => run(h, body, rune, 3, 50, 4))); return { haul: all.reduce((sum, r) => sum + (r.lost ? 0 : r.cargo.length), 0) / all.length, back: 1 - lost(all) / all.length }; }; const spread = [across(burst), across(long)];
+assert.ok(spread[1].haul > spread[0].haul * 2 && spread[1].back > 0.9 && spread[0].back < 0.6, `over all bodies the calm heart is the one for the deep (${spread.map((x) => `${x.haul.toFixed(1)} home ${Math.round(x.back * 100)}%`).join(' / ')})`);
+assert.ok(deep[1] >= deep[0] * 1.2, `even at its best the calm heart brings more home (${deep[0].toFixed(1)} / ${deep[1].toFixed(1)})`);
 const far = [run(burst, 'wood', 'regen', 3, 55), run(long, 'wood', 'regen', 3, 55)]; assert.ok(lost(far[0]) >= lost(far[1]) + 6, `and the one that returns (lost ${lost(far[0])} / ${lost(far[1])} of 12)`);
 assert.ok(far[0].some((r) => (r.toll.heat ?? 0) > 3), 'overheating is named in the report');
 for (const trait of ['surge', 'steady', 'mender', 'light'] as Trait[]) for (const flaw of ['overheat', 'dull', 'drag', 'brittle'] as Flaw[]) assert.equal(lost(run(heart(50, 50, trait, flaw), 'wood', 'speed', 1, 40, 6)), 0, `every heart has work it can do (${trait}, ${flaw})`);
 assert.notDeepEqual(madeOf('stone', 'attack', burst), madeOf('stone', 'attack', long));
 
+// --- A safe place to go: nothing in the first layer can take a golem, whatever it is made of and however careless its orders.
+const sample = batch.filter((_, i) => i % 50 === 0).flatMap((h, i) => [h, { ...h, element: ELEMENTS[i % 4] }]); const returned = (layer: 1 | 2 | 3, keep: number) => { let back = 0; let n = 0; for (const h of sample) for (const body of BODIES) for (const rune of layer === 1 ? RUNES : (['attack', 'regen'] as RuneType[])) { const [r] = run({ ...h, id: 'h1' }, body, rune, layer, keep, 1); n += 1; if (!r.lost) back += 1; if (layer === 1) assert.ok(!r.lost && r.cargo.length > 0 && !r.foes!.length && !r.toll.rockHits && !r.toll.kneel, `layer 1 is safe (${body}, ${rune}, ${h.trait}, ${h.flaw})`); } return back / n; };
+const odds = [returned(1, 10), returned(2, 40), returned(3, 40)]; assert.ok(odds[0] === 1 && odds[1] > 0.8 && odds[1] < 1 && odds[2] > 0.3 && odds[2] < odds[1] - 0.15, `each layer is riskier than the one before (${odds.map((x) => Math.round(x * 100)).join(' / ')}%)`);
+// Weight slows a golem and wears it down, but it never drops to its knees.
+{ const seen: string[] = []; let s: Shop = { ...createShop(), orders: { layer: 2, keep: 40 }, hearts: [long], golems: [{ id: 'g1', body: 'iron', rune: 'regen', heart: 'h1', awake: true }] }; s = send(s, 5); const modes = new Set<string>(); while (s.away) { modes.add(s.away.world.golems[0].trip!.mode); s = progress(s, 0.1, 0, (event) => seen.push(event.kind)); } assert.ok(!modes.has('kneel') && !seen.includes('kneel') && s.report!.toll.kneel > 1, 'it walks through the anomaly on its feet'); }
+
 // --- Keepers: fought without the player, by the canonical rule of strength, armour and quickness.
 const steady = heart(55, 60, 'light', 'drag'); const met = (list: TripReport[], kind: FoeKind) => list.map((r) => r.foes!.find((foe) => foe.kind === kind));
-for (const [layer, kinds] of [[1, ['beast']], [2, ['beast', 'troll']], [3, ['beast', 'troll', 'statue']]] as Array<[1 | 2 | 3, FoeKind[]]>) assert.ok(run(steady, 'wood', 'attack', layer, 20).every((r) => r.foes!.every((foe) => kinds.includes(foe.kind)) && r.foes!.some((foe) => foe.kind === kinds[0])), `layer ${layer} is kept by ${kinds.join(', ')}`);
+for (const [layer, kinds] of [[2, ['beast']], [3, ['beast', 'troll', 'statue']]] as Array<[2 | 3, FoeKind[]]>) assert.ok(run(steady, 'wood', 'attack', layer, 20).every((r) => r.foes!.every((foe) => kinds.includes(foe.kind)) && r.foes!.some((foe) => foe.kind === kinds[0])), `layer ${layer} is kept by ${kinds.join(', ')}`);
 const total2 = (list: TripReport[], pick: (foe: { blows: number; hits: number }) => number) => list.flatMap((r) => r.foes!).reduce((sum, foe) => sum + pick(foe), 0) / list.length;
-assert.ok(total2(run(steady, 'iron', 'attack', 1, 20), (f) => f.blows) < total2(run(steady, 'wood', 'speed', 1, 20), (f) => f.blows), 'strength ends a fight sooner');
+assert.ok(total2(run(steady, 'iron', 'attack', 2, 20), (f) => f.blows) < total2(run(steady, 'wood', 'speed', 2, 20), (f) => f.blows), 'strength ends a fight sooner');
 const base = statsFor('wood', 'speed', steady); assert.ok(blowOf({ ...base, power: 12 }) > blowOf({ ...base, power: 4 }) && guardOf({ ...base, armor: 12 }) < guardOf({ ...base, armor: 2 }) && dodgeOf({ ...base, mobility: 10 }) > dodgeOf({ ...base, mobility: 2 }));
-assert.ok(total2(run(burst, 'wood', 'attack', 1, 20), (f) => f.blows) * 2 < total2(run(long, 'wood', 'attack', 1, 20), (f) => f.blows), 'a fierce heart wins short fights');
-const shy = run(steady, 'clay', 'speed', 2, 80); assert.ok(met(shy, 'troll').some((foe) => foe && foe.hp > 0) && shy.every((r) => !r.lost), 'a golem ordered to be careful leaves a fight alive');
+assert.ok(total2(run(burst, 'wood', 'attack', 2, 20), (f) => f.blows) * 2 < total2(run(long, 'wood', 'attack', 2, 20), (f) => f.blows), 'a fierce heart wins short fights');
+const shy = run(steady, 'clay', 'speed', 3, 80); assert.ok(met(shy, 'troll').some((foe) => foe && foe.hp > 0) && shy.every((r) => !r.lost), 'a golem ordered to be careful leaves a fight alive');
 assert.ok(run(steady, 'stone', 'attack', 3, 20).every((r) => r.foes!.every((foe) => foe.hp >= 0 && foe.hp <= FOES[foe.kind].hp))); assert.deepEqual(run(long, 'stone', 'defense', 2, 30), run(long, 'stone', 'defense', 2, 30), 'the same departure always ends the same way');
 const seen: SimEvent[] = []; let quiet = dispatch(createWorld(5), 'g1'); quiet = advance(quiet, 60 * 200, (event) => seen.push(event)); assert.ok(!quiet.foes && !seen.some((event) => event.kind === 'blow') && !('foes' in quiet.report!), 'LIVE_EXPEDITION_V0 has no keepers'); assert.equal(wakeFoes().length, 3);
 
@@ -81,4 +90,4 @@ saveShop(trip, store); assert.deepEqual([...drawer.keys()], [SHOP_KEY]); assert.
 for (const bad of ['{', 'null', '{"v":1,"made":[]}', '{"v":2,"golems":[],"bench":"x"}']) { drawer.set(SHOP_KEY, bad); assert.deepEqual(loadShop(store), createShop(), `starts over from ${bad}`); }
 assert.deepEqual(loadShop({ getItem() { throw new Error('denied'); }, setItem() {}, removeItem() {} }), createShop());
 
-console.log(`WORKSHOP_V0 verification: PASS (output/stability ${slope.toFixed(2)}, near ${(rate(near[0]) * 60).toFixed(1)} vs ${(rate(near[1]) * 60).toFixed(1)} per min, deep ${deep[0].toFixed(1)} vs ${deep[1].toFixed(1)} per trip, lost ${lost(far[0])} vs ${lost(far[1])} of 12)`);
+console.log(`WORKSHOP_V0 verification: PASS (output/stability ${slope.toFixed(2)}, near ${(rate(near[0]) * 60).toFixed(1)} vs ${(rate(near[1]) * 60).toFixed(1)} per min, returned ${odds.map((x) => Math.round(x * 100)).join('/')}%, deep ${spread.map((x) => `${x.haul.toFixed(1)} home ${Math.round(x.back * 100)}%`).join(' vs ')}, best ${deep[0].toFixed(1)} vs ${deep[1].toFixed(1)}, lost ${lost(far[0])} vs ${lost(far[1])} of 12)`);

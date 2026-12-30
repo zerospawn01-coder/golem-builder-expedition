@@ -39,13 +39,13 @@ export const VEINS: ReadonlyArray<{ id: string; x: number; layer: Layer; ore: Or
   { id: 'c2', x: 80, layer: 3, ore: 'crystal', units: 1 },
   { id: 'c3', x: 92, layer: 3, ore: 'crystal', units: 5 },
 ];
-/** Keepers of the three layers, taken from the hazards of the canonical regions. Only met in worlds that have `foes`. */
+/** Keepers taken from the hazards of the canonical regions. Only met in worlds that have `foes`; the first layer has none. */
 export type FoeKind = 'beast' | 'troll' | 'statue';
 export interface Foe { kind: FoeKind; x: number; hp: number; /** Times it was struck, and times it struck back. */ blows: number; hits: number }
 export const FOES: Record<FoeKind, { name: string; x: number; hp: number; might: number; every: number }> = {
-  beast: { name: '牙獣', x: 7.5, hp: 56, might: 3, every: 1.2 },
-  troll: { name: '洞窟トロール', x: 34.5, hp: 76, might: 3.6, every: 1.7 },
-  statue: { name: '古代守護像', x: 68, hp: 104, might: 4.2, every: 1.9 },
+  beast: { name: '牙獣', x: 34.5, hp: 56, might: 3, every: 1.2 },
+  troll: { name: '洞窟トロール', x: 68, hp: 76, might: 3.6, every: 1.7 },
+  statue: { name: '古代守護像', x: 87.8, hp: 104, might: 4.2, every: 1.9 },
 };
 /** How far apart the two stand, and how long one swing of the golem takes. */
 export const REACH = 2.1;
@@ -167,6 +167,9 @@ export const rockDamage = (stats: GolemStats) => Math.max(3, 20 - 1.2 * stats.ar
 export const digWear = (stats: GolemStats, layer: Layer) => [1.2, 3.2, 6.5][layer - 1] * Math.max(0.35, 1.35 - 0.08 * stats.power);
 export const burdenOf = (body: BodyType, cargoWeight: number) => BODY_MASS[body] + cargoWeight * 0.25;
 const burden = (golem: LiveGolem, cargoWeight: number) => burdenOf(golem.body, cargoWeight) * (1 - (golem.made?.lift ?? 0));
+/** How hard an anomaly bears down on a golem and its load. */
+const PRESS_WEAR = 0.6;
+const pressOf = (golem: LiveGolem, cargoWeight: number, gravity: number) => (gravity ? Math.max(0, gravity * burden(golem, cargoWeight) * 0.13 - 0.08) : 0);
 const surgeOf = (golem: LiveGolem, trip: Trip) => (golem.made?.surge && trip.time < golem.made.surge.seconds ? golem.made.surge.by : 1);
 /** Strength decides what a blow does, armour what gets through, quickness how often it is slipped. */
 export const blowOf = (stats: GolemStats) => 3 + stats.power;
@@ -273,7 +276,14 @@ function tickTrip(world: World, golem: LiveGolem, trip: Trip, emit: (event: SimE
     return;
   }
 
-  if (gravity) {
+  if (golem.made) {
+    // It leans into the weight and keeps walking: slower and wearing, but it never drops to its knees.
+    const press = pressOf(golem, weight, gravity);
+    trip.strain += (Math.min(1, press) - trip.strain) * Math.min(1, 3 * STEP);
+    const damage = press * (2 + 1.15 * burden(golem, weight)) * golem.made.poise * PRESS_WEAR * STEP;
+    golem.fn -= damage;
+    trip.toll.kneel += damage;
+  } else if (gravity) {
     trip.strain += (gravity * burden(golem, weight) * 0.13 - 0.08) * STEP * (trip.mode === 'walk' ? 1 : 0.6);
     if (trip.strain >= 1) {
       const damage = (2 + 1.15 * burden(golem, weight)) * (golem.made?.poise ?? 1);
@@ -306,7 +316,7 @@ function tickTrip(world: World, golem: LiveGolem, trip: Trip, emit: (event: SimE
   }
 
   // Walking.
-  const next = trip.x + trip.dir * speedOf(stats, golem.fn, weight / capacity, gravity) * (1 - (golem.made?.drag ?? 0) * (weight / capacity)) * STEP;
+  const next = trip.x + trip.dir * speedOf(stats, golem.fn, weight / capacity, gravity) * (1 - (golem.made?.drag ?? 0) * (weight / capacity)) / (golem.made ? 1 + 0.4 * pressOf(golem, weight, gravity) : 1) * STEP;
   if (trip.dir === 1) {
     if (world.rubble > 0 && next >= RUBBLE_X - 1.6 && trip.x < RUBBLE_X) { trip.work = 0; setMode(trip, 'break'); return; }
     const foe = world.foes?.find((item) => item.hp > 0 && trip.x < item.x && next >= item.x - REACH);
@@ -394,7 +404,7 @@ function tickRock(world: World, golem: LiveGolem, trip: Trip, stats: GolemStats,
     return;
   }
   const area = ROCKFALLS.find((item) => trip.x >= item.from && trip.x <= item.to);
-  if (!area) return;
+  if (!area || (golem.made && area.from < LAYERS[2].from)) return;
   trip.rockTimer -= STEP;
   if (trip.rockTimer > 0) return;
   trip.rockTimer = area.every * (0.7 + 0.6 * random(world));

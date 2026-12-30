@@ -193,7 +193,7 @@ export function halo(color: THREE.ColorRepresentation, size: number) {
   const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: haloTexture, color, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, fog: false })); sprite.scale.setScalar(size); return sprite;
 }
 
-export interface Pose {
+export interface Pose { /** Leaning into something heavy without giving way, 0–1. */ lean?: number;
   /** 0 = lifeless, 1 = standing on its own. */ awake: number;
   /** How far the weight presses it down, 0–1. */ sag: number;
   walk?: number; swing?: number; kneel?: number; time: number;
@@ -360,7 +360,7 @@ export class GolemFigure {
       hip = Math.max(hip, thigh * Math.cos(a) + shin * Math.cos(a + b) + (kneel && !i ? foot * (1 - kneel * 0.6) : foot));
     });
     this.body.position.set(shake, hip, 0); for (const limb of this.legs) limb.root.position.y = hip;
-    this.body.rotation.set(0.07 + p.sag * 0.3 + (1 - awake) * 0.1 + (walking ? 0.12 : 0) + kneel * 0.5 + (p.swing !== undefined ? 0.16 + p.swing * 0.2 : 0), walking ? Math.sin(step) * 0.07 : 0, walking ? Math.sin(step) * 0.035 : shake * 0.8);
+    this.body.rotation.set(0.07 + p.sag * 0.3 + (1 - awake) * 0.1 + (walking ? 0.12 : 0) + (p.lean ?? 0) * 0.1 + kneel * 0.5 + (p.swing !== undefined ? 0.16 + p.swing * 0.2 : 0), walking ? Math.sin(step) * 0.07 : 0, walking ? Math.sin(step) * 0.035 : shake * 0.8);
     this.arms.forEach((limb, i) => {
       const side = i ? Math.PI : 0; let a = 0.05 - p.sag * 0.25 - this.body.rotation.x * 0.7; let b = -0.26 - awake * 0.14; let out = 0.1 + awake * 0.05 + breath * 0.012;
       if (walking) { a += Math.sin(step + side + Math.PI) * 0.42; b -= 0.12; }

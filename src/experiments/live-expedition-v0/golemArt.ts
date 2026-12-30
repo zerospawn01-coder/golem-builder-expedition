@@ -26,7 +26,7 @@ const PALETTE: Record<BodyType, Palette> = {
   clay: { base: '#a05a38', light: '#d8946a', dark: '#5b2c18', line: '#2a120a' },
 };
 export const CORE_LIGHT: Record<CoreType, string> = { fire: '#ff8a4a', water: '#5fb8ff', wind: '#6ff0d8', earth: '#f0c25a' };
-export const ORE_LIGHT: Record<Ore, [string, string]> = { wood: ['#a87842', '#5a3a1a'], stone: ['#a39e94', '#55524c'], iron: ['#8fa3b8', '#36414d'], crystal: ['#9fe9ff', '#3f7fe0'] };
+export const ORE_LIGHT: Record<Ore, [string, string]> = { wood: ['#a87842', '#5a3a1a'], stone: ['#a39e94', '#55524c'], iron: ['#8fa3b8', '#36414d'], crystal: ['#9fe9ff', '#3f7fe0'], clay: ['#c07a55', '#5e3020'] };
 const SIZE: Record<BodyType, { w: number; h: number; limb: number; head: number; round: number }> = {
   stone: { w: 68, h: 52, limb: 20, head: 25, round: 5 },
   iron: { w: 64, h: 52, limb: 18, head: 23, round: 3 },

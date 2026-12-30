@@ -6,30 +6,34 @@ import { ELEMENT_COLOR } from './model';
 import { FLESH } from './foes';
 import { buildRoom, type Room } from './room';
 import { buzz, sound } from './sound';
+import type { PlaceId } from './places';
 import { Trail } from './trail';
+import { HALL, Yard, slotAt, type Resident } from './yard';
 import type { SimEvent, World } from '../live-expedition-v0/sim';
 
 export type Mode = 'heart' | 'build';
-export interface Hooks { woke(): void; visit(id: string): void }
+export type View = 'bench' | 'yard' | 'mirror';
+export interface Hooks { woke(): void; /** A golem in the waiting hall was touched. */ pick(id: string): void }
+export interface Away { id: string; place: PlaceId; build: Build; world: World }
 const CHIP: Record<Mat, string> = { stone: '#8d867b', iron: '#6d7a88', wood: '#b0834c', clay: '#b0603f' };
 const FOV = 32; const SPAN = 2 * Math.tan((FOV * Math.PI) / 360);
 /** Keep the air as clear at a distance as it is close by. */
 const haze = (scene: THREE.Scene, d: number, before: number, behind: number) => { const fog = scene.fog as THREE.Fog; fog.near = Math.max(8, d - before); fog.far = fog.near + before + behind; };
 const damp = (from: number, to: number, rate: number, dt: number) => from + (to - from) * (1 - Math.exp(-rate * dt));
 
-interface Chip { p: THREE.Vector3; v: THREE.Vector3; r: THREE.Euler; s: number; life: number }
+interface Chip { p: THREE.Vector3; v: THREE.Vector3; r: THREE.Euler; s: number; life: number; ground?: number }
 interface Mote { p: THREE.Vector3; v: THREE.Vector3; life: number; max: number; color: THREE.Color; rise: number; home?: THREE.Vector3 }
 
 export class Stage {
   private renderer: THREE.WebGLRenderer; private scene = new THREE.Scene(); private camera = new THREE.PerspectiveCamera(FOV, 1, 0.1, 40); private room: Room;
-  private ray = new THREE.Raycaster(); figure!: GolemFigure; private rack: Array<{ id: string; figure: GolemFigure }> = []; private frame = 0; private last = 0; private time = 0; private slow = 0; private ratio = Math.min(2, window.devicePixelRatio || 1);
-  private racked = ''; private mode: Mode = 'heart'; private power = 6; private build!: Build; private awake = false; private inset = 170; private side = 0; private w = 1; private h = 1;
+  private ray = new THREE.Raycaster(); figure!: GolemFigure; private yard?: Yard; private guests: Resident[] = []; private chosen?: string; private near = false; private hall = { x: 0, y: HALL.row, d: 0 }; private frame = 0; private last = 0; private time = 0; private slow = 0; private ratio = Math.min(2, window.devicePixelRatio || 1);
+  private mode: Mode = 'heart'; private power = 6; private build!: Build; private awake = false; private inset = 170; private side = 0; private w = 1; private h = 1;
   private yaw = -0.45; private spin = 0; private yawGoal?: number; private view = { x: 0, y: 1, z: 0, d: 8, pitch: 0.09 }; private lean = 0.09; private zoom = 1; private shake = 0;
   private pointers = new Map<number, { x: number; y: number }>(); private pinch = 0; private moved = 0; private look: [number, number] = [0, 0];
   private chips: Chip[] = []; private chipMesh: THREE.InstancedMesh; private chipNext = 0; private motes: Mote[] = []; private moteGeometry = new THREE.BufferGeometry();
   private orb = new THREE.Group(); private orbBall: THREE.Mesh<THREE.IcosahedronGeometry, THREE.ShaderMaterial>; private orbHalo = halo('#fff', 1); private orbHeart?: Heart; private orbFly?: { t: number; from: THREE.Vector3; done: () => void }; private brewing?: { heart: Heart; t: number; done: () => void };
   private act?: { name: 'wake'; t: number; cue: number; strikes?: number; hit?: number }; private charge = 0; private charging = false; private rock?: THREE.Mesh; private rockV = 0; private glowKick = 0;
-  private view2: 'bench' | 'mirror' = 'bench'; private trail?: Trail; private away?: { id: string; build: Build; world: World }; private points: THREE.Points; private camX = 0; private camD = 0;
+  private view2: View = 'bench'; private trail?: Trail; private away?: Away; private points: THREE.Points; private camX = 0; private camD = 0;
   private calm = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
 
   constructor(private canvas: HTMLCanvasElement, private hooks: Hooks) {
@@ -52,11 +56,10 @@ export class Stage {
   setBench(build: Build, awake: boolean, power: number) {
     if (this.figure) this.scene.remove(this.figure.root); this.build = build; this.awake = awake; this.power = power; this.figure = new GolemFigure(structuredClone(build)); this.scene.add(this.figure.root); this.act = undefined; this.charge = 0; this.charging = false; this.dropRock(); this.heart();
   }
-  setRack(items: Array<{ id: string; build: Build; awake: boolean }>) {
-    const wanted = JSON.stringify(items); if (wanted === this.racked) return; this.racked = wanted;
-    for (const item of this.rack) this.scene.remove(item.figure.root);
-    this.rack = items.map((item, i) => { const figure = new GolemFigure(structuredClone(item.build)); figure.root.position.set(i ? 1.95 : -1.95, -0.34, i ? -1.5 : -1.05); figure.root.rotation.y = i ? -0.5 : 0.55; figure.root.userData.rack = item.id; this.scene.add(figure.root); if (item.build.glow) figure.setHeart(item.build.glow.color, item.awake ? 0.6 : 0.2); figure.setEyes(item.awake ? 0.8 : 0); figure.root.updateMatrixWorld(true); figure.pose({ awake: item.awake ? 1 : 0, sag: 0.1, time: i }); return { id: item.id, figure }; });
-  }
+  /** Who stands in the waiting hall, who is chosen, and whether to step up close to it. */
+  setYard(guests: Resident[], chosen: string | undefined, near: boolean) { this.guests = guests; this.chosen = chosen; this.near = near; this.yard?.set(guests, chosen); }
+  /** It falls apart where it stands. */
+  crumble(id: string) { const guest = this.guests.find((item) => item.id === id); if (!guest || this.view2 !== 'yard') return; const at = slotAt(guest.slot); for (const y of [0.4, 0.9, 1.4]) this.spray(at.clone().add(new THREE.Vector3(0, y, 0.3)), guest.build.parts.torso.mat, 22, 1.5, 2); this.shake = this.calm ? 0 : 0.05; }
   /** Something about the golem on the bench changed: it is rebuilt around that. */
   sync(build: Build, awake: boolean, power: number) {
     const changed = JSON.stringify(build) !== JSON.stringify(this.build); if (!changed && awake === this.awake) return; const before = this.build.parts.torso.mat; const mat = build.parts.torso.mat; this.build = build; this.power = power; if (!awake) { this.act = undefined; this.dropRock(); this.charge = 0; this.charging = false; } this.awake = awake;
@@ -71,16 +74,19 @@ export class Stage {
 
   // -------------------------------------------------------------- the scrying mirror
 
-  follow(away: { id: string; build: Build; world: World } | undefined) { this.away = away; if (!away && this.view2 === 'mirror') this.look2('bench'); }
-  look2(view: 'bench' | 'mirror') {
-    if (view === this.view2 || (view === 'mirror' && !this.away)) return; this.view2 = view; this.motes = []; for (const chip of this.chips) if (chip) chip.life = 0.01;
-    if (view === 'mirror') { this.trail ??= new Trail(this.scene.environment); this.trail.enter(this.away!.id, this.away!.build, this.away!.world); this.camX = this.away!.world.golems[0]?.trip?.x ?? 0; } const home = view === 'mirror' ? this.trail!.scene : this.scene; home.add(this.chipMesh, this.points);
+  follow(away: Away | undefined) { this.away = away; if (!away && this.view2 === 'mirror') this.look2('bench'); }
+  look2(view: View) {
+    if (view === this.view2 || (view === 'mirror' && !this.away)) return; this.view2 = view; this.motes = []; for (const chip of this.chips) if (chip) chip.life = 0.01; this.camD = 0; this.hall.d = 0;
+    if (view === 'mirror') { const { id, place, build, world } = this.away!; if (this.trail?.place !== place) { this.trail?.dispose(); this.trail = new Trail(this.scene.environment, place); } this.trail.enter(id, build, world); this.camX = world.golems[0]?.trip?.x ?? 0; }
+    if (view === 'yard') { this.yard ??= new Yard(this.scene.environment); this.yard.set(this.guests, this.chosen); }
+    const home = view === 'mirror' ? this.trail!.scene : view === 'yard' ? this.yard!.scene : this.scene; home.add(this.chipMesh, this.points);
   }
   /** Something happened out there. Only felt while the player is watching. */
   tell(event: SimEvent) {
     if (this.view2 !== 'mirror' || !this.trail) return; this.trail.react(event); const at = this.trail.spot(event); const shake = (n: number) => { this.shake = this.calm ? 0 : n; };
     if (event.kind === 'rockHit') { this.spray(at, 'stone', 22, 1.5, 1.4); sound.shatter(); buzz(60); shake(0.09); } if (event.kind === 'rockMiss') { this.spray(new THREE.Vector3(at.x, 0.1, 0), 'stone', 16, 1.3, 1.2); sound.thud(0.6); shake(0.03); }
     if (event.kind === 'strike') { this.spray(at, 'stone', 4, 1); for (let i = 0; i < 9; i += 1) this.mote(at, '#ffc27a', 1.6, 0.4); sound.work('stone', false); } if (event.kind === 'ore') { const chest = new THREE.Vector3(this.trail.x - this.trail.dir * 0.6, 1.4, -0.2); for (let i = 0; i < 16; i += 1) this.mote(at, event.ore === 'crystal' ? '#7fd0ff' : '#ffdba0', 0.8, 0.9, chest); sound.work(event.ore === 'crystal' ? 'iron' : event.ore, true); }
+    if (event.kind === 'heart') { const chest = new THREE.Vector3(this.trail.x - this.trail.dir * 0.6, 1.4, -0.2); for (let i = 0; i < 50; i += 1) this.mote(at, '#ffd9a0', 0.9, 1.4, chest); sound.condense(); buzz([20, 40, 60]); }
     if (event.kind === 'blow') { const flesh = FLESH[event.foe]; this.spray(at, flesh, 7, 1.3); for (let i = 0; i < 12; i += 1) this.mote(at, '#ffd9a0', 2, 0.35); sound.work(flesh, false); shake(0.025); } if (event.kind === 'foeHit') { this.spray(at, 'stone', 10, 1.4); for (let i = 0; i < 10; i += 1) this.mote(at, '#ff7a52', 1.8, 0.4); sound.thud(0.8); buzz(30); shake(0.06); } if (event.kind === 'foeMiss') sound.tap(); if (event.kind === 'foeDown') { this.spray(at, FLESH[event.foe], 26, 1.8, 1.4); sound.shatter(); sound.bell('attack', 0.8); buzz([30, 30, 70]); shake(0.09); }
     if (event.kind === 'crash') { this.spray(at, 'stone', 12, 1.6, 1.5); sound.thud(0.9); shake(0.05); } if (event.kind === 'open') { this.spray(at, 'stone', 60, 2.4, 2.4); sound.shatter(); shake(0.12); } if (event.kind === 'turn') sound.bell('defense', 0.7); if (event.kind === 'fallen') { sound.shatter(); buzz([80, 40, 120]); }
   }
@@ -89,6 +95,13 @@ export class Stage {
     const golem = this.away!.world.golems.find((g) => g.trip); const trail = this.trail!; if (golem) { trail.update(dt, this.time, this.away!.world, golem); if (trail.trod) { sound.thud(trail.trod * 0.35); this.spray(new THREE.Vector3(trail.x + trail.dir * 0.3, 0.06, 0.2), 'stone', 2 + Math.round(trail.trod * 4), 0.7); this.shake = this.calm ? 0 : Math.max(this.shake, trail.trod * 0.012); } } this.particles(dt); this.shake = Math.max(0, this.shake - dt * 0.12);
     const usable = (this.h - this.inset - top) / this.h; const d = Math.max(3.9 / (SPAN * usable), 4.7 / (SPAN * ((this.w - this.side) / this.h))) * this.zoom; this.camD = this.camD ? damp(this.camD, d, 4, dt) : d; haze(trail.scene, this.camD, 4.5, 8.5); const aim = trail.gaze; this.camX = Math.abs(aim - this.camX) > 1.6 ? aim : damp(this.camX, aim, 3.4, dt); const s = this.shake;
     this.camera.position.set(this.camX - 0.5 + (Math.random() - 0.5) * s, 2.5 + (Math.random() - 0.5) * s, this.camD); this.camera.lookAt(this.camX, 1.8, 0); this.camera.setViewOffset(this.w, this.h, this.side / 2, (this.inset - top) / 2, this.w, this.h); this.camera.updateProjectionMatrix(); this.renderer.render(trail.scene, this.camera);
+  }
+
+  private yardFrame(dt: number) {
+    const yard = this.yard!; yard.update(dt, this.time); for (const { at, mat } of yard.working) { if (Math.random() < dt * 26) this.mote(at.clone().add(new THREE.Vector3((Math.random() - 0.5) * 0.9, 0.3 + Math.random() * 1.4, 0.5)), '#ffb45a', 1.1, 0.6); if (Math.random() < dt * 1.3) { this.spray(at.clone().add(new THREE.Vector3((Math.random() - 0.5) * 0.7, 0.5 + Math.random(), 0.55)), mat, 3, 0.8); sound.work(mat, false); } }
+    this.particles(dt); this.shake = Math.max(0, this.shake - dt * 0.12); const usable = (this.h - this.inset - this.top) / this.h; const aspect = (this.w - this.side) / this.h; const fit = (height: number, width: number) => Math.max(height / (SPAN * usable), width / (SPAN * aspect)) * this.zoom; const spot = yard.get(this.chosen)?.figure.root.position ?? slotAt(1); const crowded = this.guests.some((guest) => guest.slot > 2);
+    const goal = this.near ? { x: spot.x, y: spot.y + 1.12, d: fit(2.75, 2.5) } : { x: 0, y: crowded || usable * this.h > (this.w - this.side) * 0.95 ? HALL.height / 2 - 0.05 : HALL.row / 2, d: fit(crowded ? HALL.height + 0.1 : HALL.row + 0.1, HALL.width + 0.25) }; const v = this.hall; if (!v.d) Object.assign(v, goal); v.x = damp(v.x, goal.x, 5, dt); v.y = damp(v.y, goal.y, 5, dt); v.d = damp(v.d, goal.d, 5, dt); const s = this.shake;
+    haze(yard.scene, v.d, 3, 9); this.camera.position.set(v.x + (Math.random() - 0.5) * s, v.y + 0.25 + (Math.random() - 0.5) * s, v.d); this.camera.lookAt(v.x, v.y, 0); this.camera.setViewOffset(this.w, this.h, this.side / 2, (this.inset - this.top) / 2, this.w, this.h); this.camera.updateProjectionMatrix(); this.renderer.render(yard.scene, this.camera);
   }
 
   // -------------------------------------------------------------- crucible
@@ -129,17 +142,16 @@ export class Stage {
   };
   private up = (e: PointerEvent) => {
     if (!this.pointers.delete(e.pointerId)) return; const tap = this.moved < 9;
-    if (!tap || this.view2 === 'mirror') return; const hit = this.hit(e.clientX, e.clientY, this.figure.touch);
+    if (!tap || this.view2 === 'mirror') return; if (this.view2 === 'yard') { let o: THREE.Object3D | null = this.hit(e.clientX, e.clientY, this.yard!.bodies, true)?.object ?? null; while (o && !o.userData.golem) o = o.parent; if (o) this.hooks.pick(o.userData.golem as string); return; } const hit = this.hit(e.clientX, e.clientY, this.figure.touch);
     if (hit && this.awake) { sound.work(this.build.parts[BLOCK_PART[hit.object.userData.block as BlockName]].mat, true); this.glowKick = 0.6; for (let i = 0; i < 12; i += 1) this.mote(hit.point, '#' + this.figure.aura.uGlow.value.getHexString(), 0.9, 0.8); return; }
-    const other = this.hit(e.clientX, e.clientY, this.rack.map((r) => r.figure.root), true); if (other) { let o: THREE.Object3D | null = other.object; while (o && !o.userData.rack) o = o.parent; if (o) this.hooks.visit(o.userData.rack as string); }
   };
   // -------------------------------------------------------------- particles
 
-  private spray(at: THREE.Vector3, mat: Mat, count: number, force: number, scale = 1) { const color = new THREE.Color(CHIP[mat]); for (let i = 0; i < count; i += 1) { const k = this.chipNext; this.chipNext = (k + 1) % 150; const out = this.view2 === 'mirror' ? new THREE.Vector3() : at.clone().setY(0).normalize(); this.chips[k] = { p: at.clone(), v: new THREE.Vector3((Math.random() - 0.5) * 1.6 + out.x * 0.7, 0.5 + Math.random() * 1.7, (Math.random() - 0.5) * 1.6 + out.z * 0.7 + 0.4).multiplyScalar(force), r: new THREE.Euler(Math.random() * 6, Math.random() * 6, 0), s: (0.012 + Math.random() * 0.026) * scale, life: 1.8 }; this.chipMesh.setColorAt(k, color.clone().multiplyScalar(0.7 + Math.random() * 0.6)); } if (this.chipMesh.instanceColor) this.chipMesh.instanceColor.needsUpdate = true; }
+  private spray(at: THREE.Vector3, mat: Mat, count: number, force: number, scale = 1) { const color = new THREE.Color(CHIP[mat]); for (let i = 0; i < count; i += 1) { const k = this.chipNext; this.chipNext = (k + 1) % 150; const out = this.view2 !== 'bench' ? new THREE.Vector3() : at.clone().setY(0).normalize(); this.chips[k] = { p: at.clone(), v: new THREE.Vector3((Math.random() - 0.5) * 1.6 + out.x * 0.7, 0.5 + Math.random() * 1.7, (Math.random() - 0.5) * 1.6 + out.z * 0.7 + 0.4).multiplyScalar(force), r: new THREE.Euler(Math.random() * 6, Math.random() * 6, 0), s: (0.012 + Math.random() * 0.026) * scale, life: 1.8, ground: this.view2 === 'yard' ? Math.floor(Math.max(0, at.y) / HALL.row) * HALL.row + 0.01 : undefined }; this.chipMesh.setColorAt(k, color.clone().multiplyScalar(0.7 + Math.random() * 0.6)); } if (this.chipMesh.instanceColor) this.chipMesh.instanceColor.needsUpdate = true; }
   private mote(at: THREE.Vector3, color: string, speed: number, life: number, home?: THREE.Vector3) { if (this.motes.length >= 360) this.motes.shift(); const a = Math.random() * Math.PI * 2; const u = Math.random() * 2 - 1; const s = speed * (0.3 + Math.random() * 0.7); const f = Math.sqrt(1 - u * u); this.motes.push({ p: at.clone(), v: new THREE.Vector3(Math.cos(a) * f * s, u * s, Math.sin(a) * f * s), life: life * (0.5 + Math.random() * 0.5), max: life, color: new THREE.Color(color), rise: 0.35, home }); }
   private particles(dt: number) {
     const m = new THREE.Matrix4(); const q = new THREE.Quaternion(); const s = new THREE.Vector3();
-    this.chips.forEach((c, i) => { if (!c || c.life <= 0) return; c.life -= dt; c.v.y -= 6.5 * dt; c.p.addScaledVector(c.v, dt); const ground = this.view2 === 'mirror' || Math.hypot(c.p.x, c.p.z) < 1.25 ? 0.01 : -0.33; if (c.p.y < ground) { c.p.y = ground; c.v.y *= -0.3; c.v.x *= 0.6; c.v.z *= 0.6; } else { c.r.x += dt * 9; c.r.y += dt * 7; } this.chipMesh.setMatrixAt(i, m.compose(c.p, q.setFromEuler(c.r), s.setScalar(c.life > 0 ? c.s * Math.min(1, c.life * 3) : 0))); }); this.chipMesh.instanceMatrix.needsUpdate = true;
+    this.chips.forEach((c, i) => { if (!c || c.life <= 0) return; c.life -= dt; c.v.y -= 6.5 * dt; c.p.addScaledVector(c.v, dt); const ground = c.ground ?? (this.view2 === 'mirror' || Math.hypot(c.p.x, c.p.z) < 1.25 ? 0.01 : -0.33); if (c.p.y < ground) { c.p.y = ground; c.v.y *= -0.3; c.v.x *= 0.6; c.v.z *= 0.6; } else { c.r.x += dt * 9; c.r.y += dt * 7; } this.chipMesh.setMatrixAt(i, m.compose(c.p, q.setFromEuler(c.r), s.setScalar(c.life > 0 ? c.s * Math.min(1, c.life * 3) : 0))); }); this.chipMesh.instanceMatrix.needsUpdate = true;
     if (this.view2 === 'bench' && Math.random() < dt * 9) { const p = new THREE.Vector3(-1.6 + (Math.random() - 0.5) * 0.8, 0.3 + Math.random() * 0.6, -2.5); this.mote(p, '#ff8a3a', 0.35, 2.6); }
     const pos = this.moteGeometry.attributes.position as THREE.BufferAttribute; const col = this.moteGeometry.attributes.color as THREE.BufferAttribute; this.motes = this.motes.filter((mote) => mote.life > 0);
     for (let i = 0; i < 360; i += 1) { const mote = this.motes[i]; if (!mote) { col.setXYZ(i, 0, 0, 0); continue; } mote.life -= dt; if (mote.home) mote.v.lerp(mote.home.clone().sub(mote.p).multiplyScalar(4), 1 - Math.exp(-5 * dt)); else { mote.v.multiplyScalar(1 - 1.5 * dt); mote.v.y += mote.rise * dt; } mote.p.addScaledVector(mote.v, dt); const f = Math.max(0, mote.life / mote.max); pos.setXYZ(i, mote.p.x, mote.p.y, mote.p.z); col.setXYZ(i, mote.color.r * f * 1.5, mote.color.g * f * 1.5, mote.color.b * f * 1.5); } pos.needsUpdate = col.needsUpdate = true;
@@ -169,12 +181,12 @@ export class Stage {
   // -------------------------------------------------------------- every frame
 
   private loop = (now: number) => {
-    this.frame = requestAnimationFrame(this.loop); const real = (now - this.last) / 1000; this.last = now; const dt = Math.min(0.05, real); this.time += dt; if (!this.figure) return;
+    this.frame = requestAnimationFrame(this.loop); const real = Math.max(0, now - this.last) / 1000; this.last = now; const dt = Math.min(0.05, real); this.time += dt; if (!this.figure) return;
     // Give up sharpness before smoothness on slower phones.
     this.slow = damp(this.slow, real, 1.2, dt); if (this.slow > 0.03 && this.ratio > 1 && this.time > 3) { this.ratio = Math.max(1, this.ratio - 0.25); this.slow = 0.016; this.w = 0; }
     const w = this.canvas.clientWidth; const h = this.canvas.clientHeight; if (!w || !h) return; if (w !== this.w || h !== this.h) { this.w = w; this.h = h; this.renderer.setPixelRatio(this.ratio); this.renderer.setSize(w, h, false); this.camera.aspect = w / h; }
 
-    coreClock(this.time); if (this.view2 === 'mirror' && this.away) { this.mirrorFrame(dt); return; }
+    coreClock(this.time); if (this.view2 === 'mirror' && this.away) { this.mirrorFrame(dt); return; } if (this.view2 === 'yard') { this.yardFrame(dt); return; }
 
     // Waking pushes light out from the chest.
     const { glow } = this.build;

@@ -6,8 +6,8 @@
  * The golem's shape is a result of its materials and heart, never drawn by the player.
  * Pure functions: no DOM, no clock, and every bit of chance comes in as a seed.
  */
-import { calculateGolemStats } from '../../data/gameData';
-import type { BodyType, CoreType, GolemStats, RuneType } from '../../types';
+import { TRAITS as GIFTS, calculateGolemStats, getGolemTraits } from '../../data/gameData';
+import type { BodyType, CoreType, GolemStats, RuneType, TraitType } from '../../types';
 import type { Made } from '../live-expedition-v0/sim';
 import { FIGURE } from './sigil';
 
@@ -30,7 +30,7 @@ export const TRAITS: Record<Trait, { name: string; note: string }> = {
   surge: { name: '瞬間的な出力増加', note: '動き出してしばらく、掘る・砕く・戦うが強い' },
   steady: { name: '長時間の稼働', note: '働いても擦り減りにくい' },
   mender: { name: '自己修復', note: '動きながら少しずつ直る' },
-  light: { name: '歪みへの耐性', note: '歪みの中でも足が鈍らず、傷みにくい' },
+  light: { name: '難所への耐性', note: '魔力嵐や木の根の中でも足が鈍らず、傷みにくい' },
 };
 export const FLAWS: Record<Flaw, { name: string; note: string }> = {
   overheat: { name: '過熱しやすい', note: '長く動くと、熱で自分が傷む' },
@@ -82,7 +82,16 @@ export const levelName = (value: number) => (value >= 72 ? '高い' : value >= 5
 
 // ---------------------------------------------------------------- golems
 
-export interface Golem { id: string; body: Mat; rune: RuneType; heart?: string; awake: boolean }
+/** What a golem is made of. A plan on the bench has nothing more; a finished golem also has its condition. */
+export interface Plan { body: Mat; rune: RuneType; heart?: string }
+export interface Golem extends Plan {
+  id: string;
+  /** 回収機能, 1–100. Wear stays until it is mended. */ fn: number;
+  /** Being mended: from one condition to another, between two moments. */ mend?: { from: number; to: number; start: number; end: number };
+}
+/** The canonical abilities that appear when body, heart and rune come together. They decide where it can go. */
+export const giftsOf = (plan: Plan, heart?: Heart): TraitType[] => (heart ? getGolemTraits(plan.body, heart.element, plan.rune) : []);
+export const giftName = (gift: TraitType) => GIFTS[gift].name;
 export function statsFor(body: Mat, rune: RuneType, heart?: Heart): GolemStats {
   if (!heart) { const { power, armor, mobility, work } = calculateGolemStats(body, 'fire', rune); return { power: power - 4, armor, mobility, work }; }
   const base = calculateGolemStats(body, heart.element, rune); return { ...base, power: Math.max(1, base.power + Math.round((heart.output - 50) / 9)) };
@@ -96,9 +105,10 @@ export function madeOf(body: Mat, rune: RuneType, heart: Heart): Made {
     shock: heart.flaw === 'brittle' ? 1.7 : 1, burst: heart.flaw === 'dull' ? 0.65 : 1, drag: heart.flaw === 'drag' ? 0.4 : 0,
     lift: heart.trait === 'light' ? 0.45 : 0, mend: heart.trait === 'mender' ? 0.3 : 0,
     ...(heart.trait === 'surge' ? { surge: { seconds: 40, by: 1.8 } } : {}), ...(heart.flaw === 'overheat' ? { heat: { after: 55, rate: 1 } } : {}),
+    ...(getGolemTraits(body, heart.element, rune).includes('heat_proof') ? { fireproof: true } : {}),
   };
 }
-export const golemName = (golem: Golem, heart?: Heart) => (heart ? `${ELEMENT_NAME[heart.element]}の${BODY_NAME[golem.body]}人形 ${String(heart.serial).padStart(3, '0')}` : `${BODY_NAME[golem.body]}人形`);
+export const golemName = (golem: Plan, heart?: Heart) => (heart ? `${ELEMENT_NAME[heart.element]}の${BODY_NAME[golem.body]}人形 ${String(heart.serial).padStart(3, '0')}` : `${BODY_NAME[golem.body]}人形`);
 
 // ---------------------------------------------------------------- what it ends up looking like
 

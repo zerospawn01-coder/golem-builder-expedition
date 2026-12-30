@@ -16,15 +16,17 @@ export const SEALS = 5;
 export const WORLD_END = 100;
 
 export type Layer = 1 | 2 | 3;
-export type Ore = 'wood' | 'stone' | 'iron' | 'crystal';
+/** Clay is only dug in WORKSHOP_V0; here it never runs out. */
+export type Ore = 'wood' | 'stone' | 'iron' | 'crystal' | 'clay';
+export type Stocked = Exclude<Ore, 'clay'>;
 
 export const LAYERS: Record<Layer, { name: string; from: number; to: number }> = {
   1: { name: '浅層', from: 0, to: 34 },
   2: { name: '中層', from: 34, to: 66 },
   3: { name: '深層', from: 66, to: WORLD_END },
 };
-export const ORE_WEIGHT: Record<Ore, number> = { wood: 1, stone: 1, iron: 1, crystal: 2 };
-export const ORE_NAME: Record<Ore, string> = { wood: '霊木', stone: '石材', iron: '鉄塊', crystal: '歪み結晶' };
+export const ORE_WEIGHT: Record<Ore, number> = { wood: 1, stone: 1, iron: 1, crystal: 2, clay: 1 };
+export const ORE_NAME: Record<Ore, string> = { wood: '霊木', stone: '石材', iron: '鉄塊', crystal: '歪み結晶', clay: '魔力粘土' };
 export const FIELDS = [{ from: 36, to: 48, g: 1 }, { from: 72, to: 84, g: 1.9 }] as const;
 export const ROCKFALLS = [{ from: 15, to: 29, every: 8 }, { from: 49, to: 61, every: 6.5 }, { from: 86, to: 100, every: 4 }] as const;
 export const RUBBLE_X = 64;
@@ -39,18 +41,28 @@ export const VEINS: ReadonlyArray<{ id: string; x: number; layer: Layer; ore: Or
   { id: 'c2', x: 80, layer: 3, ore: 'crystal', units: 1 },
   { id: 'c3', x: 92, layer: 3, ore: 'crystal', units: 5 },
 ];
-/** Keepers taken from the hazards of the canonical regions. Only met in worlds that have `foes`; the first layer has none. */
+/** What lies along the way. A world without its own place is the ruin above. */
+export interface Place {
+  veins: ReadonlyArray<{ id: string; x: number; layer: Layer; ore: Ore; units: number }>;
+  fields: ReadonlyArray<{ from: number; to: number; g: number }>;
+  rocks: ReadonlyArray<{ from: number; to: number; every: number }>;
+  /** Where fallen stone bars the way. */ rubble?: number;
+  /** Roots that catch slow feet. */ snags?: ReadonlyArray<{ from: number; to: number }>;
+  /** Burning ground: damage per second. */ embers?: ReadonlyArray<{ from: number; to: number; rate: number }>;
+}
+export const RUIN: Place = { veins: VEINS, fields: FIELDS, rocks: ROCKFALLS, rubble: RUBBLE_X };
+
+/** Keepers taken from the hazards of the canonical regions. Only met in worlds that have `foes`. */
 export type FoeKind = 'beast' | 'troll' | 'statue';
 export interface Foe { kind: FoeKind; x: number; hp: number; /** Times it was struck, and times it struck back. */ blows: number; hits: number }
-export const FOES: Record<FoeKind, { name: string; x: number; hp: number; might: number; every: number }> = {
-  beast: { name: '牙獣', x: 34.5, hp: 56, might: 3, every: 1.2 },
-  troll: { name: '洞窟トロール', x: 68, hp: 76, might: 3.6, every: 1.7 },
-  statue: { name: '古代守護像', x: 87.8, hp: 104, might: 4.2, every: 1.9 },
+export const FOES: Record<FoeKind, { name: string; hp: number; might: number; every: number }> = {
+  beast: { name: '牙獣', hp: 56, might: 3, every: 1.2 },
+  troll: { name: '洞窟トロール', hp: 76, might: 3.6, every: 1.7 },
+  statue: { name: '古代守護像', hp: 104, might: 4.2, every: 1.9 },
 };
 /** How far apart the two stand, and how long one swing of the golem takes. */
 export const REACH = 2.1;
 export const SWING = 0.8;
-export const wakeFoes = (): Foe[] => (Object.keys(FOES) as FoeKind[]).map((kind) => ({ kind, x: FOES[kind].x, hp: FOES[kind].hp, blows: 0, hits: 0 }));
 
 const BODY_MASS: Record<BodyType, number> = { wood: 1, clay: 2, stone: 3, iron: 3.4 };
 
@@ -74,7 +86,9 @@ export interface Trip {
   recalled?: boolean;
   rockTimer: number;
   rock?: { x: number; t: number };
-  toll: { kneel: number; kneelHits: number; rock: number; rockHits: number; wear: number; heat?: number; foe?: number };
+  toll: { kneel: number; kneelHits: number; rock: number; rockHits: number; wear: number; heat?: number; foe?: number; snag?: number; ember?: number };
+  /** Hearts picked up from golems that never came back. */
+  hearts?: string[];
   /** Seconds until the foe strikes. */
   threat?: number;
   /** Seconds spent breaking through the rubble. */
@@ -87,6 +101,8 @@ export interface Made {
   wear: number; poise: number; shock: number; burst: number; drag: number; lift: number; mend: number;
   surge?: { seconds: number; by: number };
   heat?: { after: number; rate: number };
+  /** Burning ground does not harm it. */
+  fireproof?: boolean;
 }
 
 export interface LiveGolem {
@@ -101,9 +117,11 @@ export interface LiveGolem {
   trip?: Trip;
   /** Set for golems from WORKSHOP_V0, whose hearts differ from one another. */
   made?: Made;
+  /** Which heart it carries, so that it can be found again. */
+  heart?: string;
 }
 
-export interface Wreck { id: string; x: number; body: BodyType; core: CoreType; rune: RuneType; cargo: Ore[] }
+export interface Wreck { id: string; x: number; body: BodyType; core: CoreType; rune: RuneType; cargo: Ore[]; hearts?: string[] }
 
 export interface Report {
   golemId: string;
@@ -116,6 +134,8 @@ export interface Report {
   toll: Trip['toll'];
   time?: number;
   breaking?: number;
+  /** Hearts it brought home, or that now lie with it. */
+  hearts?: string[];
   /** The foes it met, as it left them. */
   foes?: Foe[];
 }
@@ -125,7 +145,7 @@ export interface World {
   rng: number;
   nextId: number;
   golems: LiveGolem[];
-  stock: Record<Ore, number>;
+  stock: Record<Stocked, number>;
   rubble: number;
   wrecks: Wreck[];
   foes?: Foe[];
@@ -140,7 +160,7 @@ export type SimEvent =
   | { kind: 'blow' | 'foeHit' | 'foeMiss' | 'foeDown'; x: number; foe: FoeKind; amount?: number }
   | { kind: 'ore'; x: number; ore: Ore }
   | { kind: 'turn'; x: number; reason: ReturnReason }
-  | { kind: 'home'; x: number }
+  | { kind: 'home' | 'heart'; x: number }
   | { kind: 'forged'; x: number; id: string };
 
 export const DEFAULT_ORDERS: Orders = { layer: 1, load: 1, keep: 40 };
@@ -157,7 +177,7 @@ export const statsOf = (golem: { body: BodyType; core: CoreType; rune: RuneType;
 export const capacityOf = (stats: GolemStats) => stats.work;
 export const weightOf = (cargo: Ore[]) => cargo.reduce((sum, ore) => sum + ORE_WEIGHT[ore], 0);
 export const layerAt = (x: number): Layer => (x < LAYERS[2].from ? 1 : x < LAYERS[3].from ? 2 : 3);
-export const gravityAt = (x: number) => FIELDS.find((field) => x >= field.from && x <= field.to)?.g ?? 0;
+export const gravityAt = (x: number, place: Place = RUIN) => place.fields.find((field) => x >= field.from && x <= field.to)?.g ?? 0;
 
 export function speedOf(stats: GolemStats, fn: number, loadRatio: number, gravity: number) {
   return (1.8 + 0.2 * stats.mobility) * (1 - 0.3 * Math.min(1, loadRatio)) * (0.68 + 0.32 * (fn / 100)) * (gravity ? 0.8 : 1);
@@ -171,6 +191,9 @@ const burden = (golem: LiveGolem, cargoWeight: number) => burdenOf(golem.body, c
 const PRESS_WEAR = 0.6;
 const pressOf = (golem: LiveGolem, cargoWeight: number, gravity: number) => (gravity ? Math.max(0, gravity * burden(golem, cargoWeight) * 0.13 - 0.08) : 0);
 const surgeOf = (golem: LiveGolem, trip: Trip) => (golem.made?.surge && trip.time < golem.made.surge.seconds ? golem.made.surge.by : 1);
+/** How badly roots catch a golem: nearly nothing for a quick one, everything for a slow one. */
+export const snagOf = (stats: GolemStats) => Math.max(0.05, Math.min(1, (9 - stats.mobility) / 7));
+const SNAG_WEAR = 1.3;
 /** Strength decides what a blow does, armour what gets through, quickness how often it is slipped. */
 export const blowOf = (stats: GolemStats) => 3 + stats.power;
 export const guardOf = (stats: GolemStats) => Math.max(0.3, 1.35 - 0.08 * stats.armor);
@@ -217,18 +240,18 @@ export function recall(world: World): World {
 }
 
 /** Advance by whole fixed steps. Mutates a private copy; the input is untouched. */
-export function advance(source: World, steps: number, onEvent?: (event: SimEvent) => void): World {
+export function advance(source: World, steps: number, onEvent?: (event: SimEvent) => void, place: Place = RUIN): World {
   const world: World = structuredClone(source);
-  for (let i = 0; i < steps; i += 1) tick(world, onEvent ?? (() => {}));
+  for (let i = 0; i < steps; i += 1) tick(world, place, onEvent ?? (() => {}));
   return world;
 }
 
-function tick(world: World, emit: (event: SimEvent) => void) {
+function tick(world: World, place: Place, emit: (event: SimEvent) => void) {
   for (const golem of [...world.golems]) {
     if (golem.forging !== undefined) {
       golem.forging -= STEP;
       if (golem.forging <= 0) { delete golem.forging; emit({ kind: 'forged', x: 0, id: golem.id }); }
-    } else if (golem.trip) tickTrip(world, golem, golem.trip, emit);
+    } else if (golem.trip) tickTrip(world, place, golem, golem.trip, emit);
     else golem.fn = Math.min(100, golem.fn + 2.5 * STEP);
   }
 }
@@ -244,11 +267,12 @@ function turnBack(trip: Trip, reason: ReturnReason, emit: (event: SimEvent) => v
   emit({ kind: 'turn', x: trip.x, reason });
 }
 
-function tickTrip(world: World, golem: LiveGolem, trip: Trip, emit: (event: SimEvent) => void) {
+function tickTrip(world: World, place: Place, golem: LiveGolem, trip: Trip, emit: (event: SimEvent) => void) {
   const stats = statsOf(golem);
   const capacity = capacityOf(stats);
   const weight = weightOf(trip.cargo);
-  const gravity = gravityAt(trip.x);
+  const gravity = gravityAt(trip.x, place);
+  const within = (item: { from: number; to: number }) => trip.x >= item.from && trip.x <= item.to;
   trip.time += STEP;
   trip.modeTime += STEP;
 
@@ -264,7 +288,14 @@ function tickTrip(world: World, golem: LiveGolem, trip: Trip, emit: (event: SimE
   }
   else if (golem.rune === 'regen') golem.fn = Math.min(100, golem.fn + 0.45 * STEP);
 
-  tickRock(world, golem, trip, stats, emit);
+  const snag = place.snags?.some(within) ? snagOf(stats) * (1 - (golem.made?.lift ?? 0)) : 0;
+  if (snag) { const damage = SNAG_WEAR * snag * wearing * STEP; golem.fn -= damage; trip.toll.snag = (trip.toll.snag ?? 0) + damage; }
+  const ember = golem.made?.fireproof ? undefined : place.embers?.find(within);
+  if (ember) { golem.fn -= ember.rate * STEP; trip.toll.ember = (trip.toll.ember ?? 0) + ember.rate * STEP; }
+
+  tickRock(world, place, golem, trip, stats, emit);
+  // Whatever makes it back to the first layer makes it home.
+  if (golem.made && layerAt(trip.x) === 1) golem.fn = Math.max(1, golem.fn);
   if (golem.fn <= 0) { collapse(world, golem, trip, emit); return; }
 
   // Carved orders are checked every moment, whatever the golem is doing.
@@ -299,7 +330,7 @@ function tickTrip(world: World, golem: LiveGolem, trip: Trip, emit: (event: SimE
   } else trip.strain = Math.max(0, trip.strain - 0.3 * STEP);
 
   if (trip.mode === 'fight') { tickFight(world, golem, trip, stats, emit); return; }
-  if (trip.mode === 'dig') { tickDig(world, golem, trip, stats, emit); return; }
+  if (trip.mode === 'dig') { tickDig(world, place, golem, trip, stats, emit); return; }
 
   if (trip.mode === 'break') {
     trip.work += STEP;
@@ -309,19 +340,19 @@ function tickTrip(world: World, golem: LiveGolem, trip: Trip, emit: (event: SimE
       world.rubble = Math.max(0, world.rubble - stats.power * 1.1 * (golem.made?.burst ?? 1) * surgeOf(golem, trip));
       golem.fn -= 0.6 * wearing;
       trip.toll.wear += 0.6 * wearing;
-      emit({ kind: 'crash', x: RUBBLE_X });
-      if (world.rubble === 0) { setMode(trip, 'walk'); emit({ kind: 'open', x: RUBBLE_X }); }
+      emit({ kind: 'crash', x: place.rubble ?? trip.x });
+      if (world.rubble === 0) { setMode(trip, 'walk'); emit({ kind: 'open', x: place.rubble ?? trip.x }); }
     }
     return;
   }
 
   // Walking.
-  const next = trip.x + trip.dir * speedOf(stats, golem.fn, weight / capacity, gravity) * (1 - (golem.made?.drag ?? 0) * (weight / capacity)) / (golem.made ? 1 + 0.4 * pressOf(golem, weight, gravity) : 1) * STEP;
+  const next = trip.x + trip.dir * speedOf(stats, golem.fn, weight / capacity, gravity) * (1 - (golem.made?.drag ?? 0) * (weight / capacity)) / (golem.made ? 1 + 0.4 * pressOf(golem, weight, gravity) : 1) / (1 + 0.9 * snag) * STEP;
   if (trip.dir === 1) {
-    if (world.rubble > 0 && next >= RUBBLE_X - 1.6 && trip.x < RUBBLE_X) { trip.work = 0; setMode(trip, 'break'); return; }
+    if (place.rubble && world.rubble > 0 && next >= place.rubble - 1.6 && trip.x < place.rubble) { trip.work = 0; setMode(trip, 'break'); return; }
     const foe = world.foes?.find((item) => item.hp > 0 && trip.x < item.x && next >= item.x - REACH);
     if (foe) { trip.x = Math.max(trip.x, foe.x - REACH); trip.work = 0; trip.threat = FOES[foe.kind].every; setMode(trip, 'fight'); return; }
-    const stop = nextStop(world, golem, trip, capacity);
+    const stop = nextStop(world, place, golem, trip, capacity);
     if (!stop) { trip.x = next; turnBack(trip, 'EMPTY', emit); return; }
     if (next >= stop.x) { trip.x = stop.x; trip.digging = stop.id; trip.work = 0; setMode(trip, 'dig'); return; }
   }
@@ -330,18 +361,27 @@ function tickTrip(world: World, golem: LiveGolem, trip: Trip, emit: (event: SimE
 }
 
 /** The next vein or wreck ahead that this golem has been told to work on. */
-function nextStop(world: World, golem: LiveGolem, trip: Trip, capacity: number) {
+function nextStop(world: World, place: Place, golem: LiveGolem, trip: Trip, capacity: number) {
   const free = capacity - weightOf(trip.cargo);
+  // A golem from the workshop only searches as deep as it was sent, and a lost heart comes before any ore.
+  const wrecks = world.wrecks.filter((wreck) => !golem.made || wreck.x <= LAYERS[golem.orders.layer].to);
+  const hearts = wrecks.filter((wreck) => wreck.hearts?.length && wreck.x >= trip.x - 0.01).sort((a, b) => a.x - b.x);
+  if (hearts.length) return hearts[0];
   const stops = [
-    ...VEINS.filter((vein) => vein.layer === golem.orders.layer && (trip.dug[vein.id] ?? 0) < vein.units && ORE_WEIGHT[vein.ore] <= free),
-    ...world.wrecks.filter((wreck) => wreck.cargo.length > 0 && ORE_WEIGHT[wreck.cargo[0]] <= free),
+    ...place.veins.filter((vein) => vein.layer === golem.orders.layer && (trip.dug[vein.id] ?? 0) < vein.units && ORE_WEIGHT[vein.ore] <= free),
+    ...wrecks.filter((wreck) => wreck.cargo.length > 0 && ORE_WEIGHT[wreck.cargo[0]] <= free),
   ].filter((stop) => stop.x >= trip.x - 0.01).sort((a, b) => a.x - b.x);
   return stops[0];
 }
 
-function tickDig(world: World, golem: LiveGolem, trip: Trip, stats: GolemStats, emit: (event: SimEvent) => void) {
-  const vein = VEINS.find((item) => item.id === trip.digging);
+function tickDig(world: World, place: Place, golem: LiveGolem, trip: Trip, stats: GolemStats, emit: (event: SimEvent) => void) {
+  const vein = place.veins.find((item) => item.id === trip.digging);
   const wreck = world.wrecks.find((item) => item.id === trip.digging);
+  if (wreck?.hearts?.length) {
+    trip.work += STEP / 0.9;
+    if (trip.work >= 1) { trip.work = 0; trip.hearts = [...(trip.hearts ?? []), wreck.hearts.shift()!]; emit({ kind: 'heart', x: trip.x }); }
+    return;
+  }
   const ore = vein?.ore ?? wreck?.cargo[0];
   const left = vein ? vein.units - (trip.dug[vein.id] ?? 0) : wreck?.cargo.length ?? 0;
   const free = capacityOf(stats) - weightOf(trip.cargo);
@@ -388,7 +428,7 @@ function tickFight(world: World, golem: LiveGolem, trip: Trip, stats: GolemStats
   emit({ kind: 'foeHit', x: trip.x, foe: foe.kind, amount: damage });
 }
 
-function tickRock(world: World, golem: LiveGolem, trip: Trip, stats: GolemStats, emit: (event: SimEvent) => void) {
+function tickRock(world: World, place: Place, golem: LiveGolem, trip: Trip, stats: GolemStats, emit: (event: SimEvent) => void) {
   if (trip.rock) {
     trip.rock.t -= STEP;
     if (trip.rock.t > 0) return;
@@ -403,8 +443,8 @@ function tickRock(world: World, golem: LiveGolem, trip: Trip, stats: GolemStats,
     trip.rock = undefined;
     return;
   }
-  const area = ROCKFALLS.find((item) => trip.x >= item.from && trip.x <= item.to);
-  if (!area || (golem.made && area.from < LAYERS[2].from)) return;
+  const area = place.rocks.find((item) => trip.x >= item.from && trip.x <= item.to);
+  if (!area) return;
   trip.rockTimer -= STEP;
   if (trip.rockTimer > 0) return;
   trip.rockTimer = area.every * (0.7 + 0.6 * random(world));
@@ -414,19 +454,19 @@ function tickRock(world: World, golem: LiveGolem, trip: Trip, stats: GolemStats,
 }
 
 function finishReport(world: World, golem: LiveGolem, trip: Trip, lost: boolean): Report {
-  return { golemId: golem.id, body: golem.body, lost, reason: trip.reason, x: trip.x, fn: Math.max(0, golem.fn), cargo: [...trip.cargo], toll: { ...trip.toll }, ...(golem.made ? { time: trip.time, breaking: trip.breaking } : {}), ...(world.foes ? { foes: world.foes.filter((foe) => foe.blows || foe.hits) } : {}) };
+  return { golemId: golem.id, body: golem.body, lost, reason: trip.reason, x: trip.x, fn: Math.max(0, golem.fn), cargo: [...trip.cargo], toll: { ...trip.toll }, ...(golem.made ? { time: trip.time, breaking: trip.breaking, hearts: [...(trip.hearts ?? [])] } : {}), ...(world.foes ? { foes: world.foes.filter((foe) => foe.blows || foe.hits) } : {}) };
 }
 
 function collapse(world: World, golem: LiveGolem, trip: Trip, emit: (event: SimEvent) => void) {
   emit({ kind: 'fallen', x: trip.x });
   world.report = finishReport(world, golem, trip, true);
-  world.wrecks = [...world.wrecks, { id: `wreck-${golem.id}`, x: trip.x, body: golem.body, core: golem.core, rune: golem.rune, cargo: [...trip.cargo] }].slice(-4);
+  world.wrecks = [...world.wrecks, { id: `wreck-${golem.id}`, x: trip.x, body: golem.body, core: golem.core, rune: golem.rune, cargo: [...trip.cargo], ...(golem.heart ? { hearts: [golem.heart, ...(trip.hearts ?? [])] } : {}) }].slice(golem.made ? 0 : -4);
   world.golems = world.golems.filter((item) => item.id !== golem.id);
 }
 
 function arrive(world: World, golem: LiveGolem, trip: Trip, emit: (event: SimEvent) => void) {
   world.report = finishReport(world, golem, trip, false);
-  for (const ore of trip.cargo) world.stock[ore] += 1;
+  for (const ore of trip.cargo) if (ore !== 'clay') world.stock[ore] += 1;
   world.seals = Math.min(SEALS, world.seals + trip.cargo.filter((ore) => ore === 'crystal').length);
   delete golem.trip;
   emit({ kind: 'home', x: 0 });

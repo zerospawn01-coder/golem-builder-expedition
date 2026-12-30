@@ -41,7 +41,7 @@ export interface TripReport extends Report {
   /** The seal gave way to what it brought. */ unsealed: boolean;
 }
 /** What past expeditions have done to a place. */
-export interface Spot { rubble: number; wrecks: Wreck[]; /** Keepers that are away, until this many expeditions have set out. */ away: Record<string, number> }
+export interface Spot { rubble: number; wrecks: Wreck[]; /** Keepers that were beaten, and until how many expeditions have set out they stay away. One that stands alone stays beaten. */ away: Record<string, number> }
 export interface Shop {
   v: 4; nextId: number; trips: number; serials: Record<Element, number>;
   stock: Record<Mat, number>; cores: Record<Element, number>; runes: Record<RuneType, number>;
@@ -134,6 +134,8 @@ const emptied = ({ heart: _, ...body }: Golem): Golem => body;
 /** The golem on the wheel walks over to the waiting hall, and the bench is free. */
 export const toHall = (shop: Shop): Shop => (shop.fresh ? { ...shop, fresh: undefined } : shop);
 export function rebuild(shop: Shop, id: string): Shop { const golem = golemOf(shop, id); return !golem || golem.mend || shop.away?.id === id ? shop : { ...toHall(shop), plan: { body: golem.body, rune: golem.rune, heart: golem.heart, of: id } }; }
+/** Walking over to the workshop with one of them chosen: a rebuild left half done on another must not be what stands there. */
+export function bringIn(shop: Shop, id?: string): Shop { if (!id || !shop.plan.of || shop.plan.of === id) return shop; const next = rebuild(shop, id); return next.plan.of === id ? next : clearPlan(shop); }
 export const clearPlan = (shop: Shop): Shop => ({ ...shop, plan: { body: shop.plan.body, rune: shop.plan.rune } });
 
 // ---------------------------------------------------------------- designs
@@ -194,8 +196,14 @@ export function takeApart(shop: Shop, id: string): Shop {
 /** Expeditions run a little faster than life; the workshop is where the time should go. */
 export const PACE = 1.7; export const MAX_ABSENCE = 900;
 const foeKey = (foe: { kind: FoeKind; x: number }) => `${foe.kind}@${foe.x}`;
+/** Whether one of this kind was ever beaten here, wherever exactly it stood. */
+const stopped = (shop: Shop, place: PlaceId, kind: FoeKind) => Object.keys(shop.spots[place].away).some((key) => key.split('@')[0] === kind);
 /** The keepers of a place as the next golem will find them. */
-export const foesAt = (shop: Shop, place: PlaceId): Foe[] => SITES[place].foes.map((foe) => ({ ...foe, hp: (shop.spots[place].away[foeKey(foe)] ?? 0) > shop.trips ? 0 : FOES[foe.kind].hp, blows: 0, hits: 0 }));
+export const foesAt = (shop: Shop, place: PlaceId): Foe[] => SITES[place].foes.map(({ once, ...foe }) => ({ ...foe, hp: (once ? stopped(shop, place, foe.kind) : (shop.spots[place].away[foeKey(foe)] ?? 0) > shop.trips) ? 0 : FOES[foe.kind].hp, blows: 0, hits: 0 }));
+/** The one engine that is met here has been stopped, by whoever got that far, whether or not they came home to tell. */
+export const stilled = (shop: Shop, place: PlaceId) => SITES[place].foes.some((foe) => foe.once && stopped(shop, place, foe.kind));
+/** What is left to come upon in a layer. A thing that can be found in two states is found in one of them. */
+const relicsAt = (shop: Shop, place: PlaceId, layer: Layer) => { const still = stilled(shop, place); return (SITES[place].relics ?? []).filter((relic) => relic.layer === layer && !shop.found.includes(relic.id) && !shop.found.includes(relic.still?.id ?? '')).map(({ id, x, still: after }) => (still && after ? { ...after } : { id, x })); };
 export type Bar = 'away' | 'heart' | 'mending' | 'key' | 'worn';
 /** Why this golem cannot leave with these orders, if it cannot. Anyone may go to a first layer: nothing there can stop them. */
 export function barred(shop: Shop, id: string | undefined): Bar | undefined {
@@ -204,7 +212,7 @@ export function barred(shop: Shop, id: string | undefined): Bar | undefined {
 }
 export function send(shop: Shop, id: string, now: number): Shop {
   if (barred(shop, id)) return shop; const golem = golemOf(shop, id)!; const heart = heartOf(shop, golem)!; const { place, layer, keep } = shop.orders; const spot = shop.spots[place];
-  const world: World = { ...createWorld(now % 1000003), stock: { wood: 0, stone: 0, iron: 0, crystal: 0 }, rubble: spot.rubble, wrecks: structuredClone(spot.wrecks), trips: 1, foes: foesAt(shop, place), relics: (SITES[place].relics ?? []).filter((relic) => relic.layer === layer && !shop.found.includes(relic.id)).map(({ id: what, x }) => ({ id: what, x })), golems: [{
+  const world: World = { ...createWorld(now % 1000003), stock: { wood: 0, stone: 0, iron: 0, crystal: 0 }, rubble: spot.rubble, wrecks: structuredClone(spot.wrecks), trips: 1, foes: foesAt(shop, place), relics: relicsAt(shop, place, layer), golems: [{
     id, body: golem.body, core: heart.element, rune: golem.rune, fn: golem.fn, heart: heart.id, orders: { layer, load: 1, keep: layer === 1 ? 0 : keep }, made: madeOf(golem.body, golem.rune, heart, golem.gains, place),
     trip: { x: 0, dir: 1, mode: 'walk', modeTime: 0, time: 0, strain: 0, cargo: [], dug: {}, work: 0, rockTimer: 2.5, toll: { kneel: 0, kneelHits: 0, rock: 0, rockHits: 0, wear: 0 } },
   }] };

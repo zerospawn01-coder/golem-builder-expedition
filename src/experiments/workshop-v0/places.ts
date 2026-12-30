@@ -21,14 +21,14 @@ export const PLACES: PlaceId[] = [...CHAPTER_ONE, 'region_foundry'];
 export interface Site extends Place {
   id: PlaceId; name: string; key?: TraitType;
   /** What to build to get in, in the workshop's own words. */ recipe?: string;
-  ores: Ore[]; foes: ReadonlyArray<{ kind: FoeKind; x: number }>;
+  ores: Ore[]; /** With `once` there is only this one of its kind here: beaten, it stays where it stopped. */ foes: ReadonlyArray<{ kind: FoeKind; x: number; once?: true }>;
   /** What turns up besides the ore, and how readily: 1 is common for its kind. */
   cores: Partial<Record<CoreType, number>>; runes: Partial<Record<RuneType, number>>;
   dangers: Record<Layer, string[]>;
   /** What falls in other places bursts out of the ground here. */ molten?: boolean;
   /** Behind the seal: it only appears once the seal is broken. */ sealed?: boolean;
   /** What comes down on a golem here, if not rock. */ falls?: string;
-  /** Things to come upon, each found once, by a golem sent to that layer. */ relics?: ReadonlyArray<{ id: string; x: number; layer: Layer }>;
+  /** Things to come upon, each found once, by a golem sent to that layer. `still` is what there is to find instead once the engine here has stopped for good. */ relics?: ReadonlyArray<{ id: string; x: number; layer: Layer; still?: { id: string; x: number } }>;
 }
 
 const RARE: Record<string, number> = { common: 1, uncommon: 1, rare: 0.35 };
@@ -48,7 +48,7 @@ export const SITES = {
   // The first proving ground: crumbling faces, and far in an engine that will not stop digging. A little clay lies first, so that even a small pack brings some home.
   region_quarry: site('region_quarry', {
     veins: veins([[11, 'clay', 2], [19, 'stone', 8], [27, 'clay', 3], [44, 'clay', 2], [52, 'stone', 9], [60, 'clay', 4], [74, 'clay', 3], [79, 'stone', 9], [93, 'clay', 5]]),
-    fields: [], rocks: [{ from: 40, to: 63, every: 6.5 }, { from: 74, to: 98, every: 3.9 }], foes: [{ kind: 'engine', x: 72.6 }], relics: [{ id: 'marks', x: 8, layer: 1 }, { id: 'hum', x: 37.5, layer: 2 }, { id: 'engine', x: 70.2, layer: 3 }],
+    fields: [], rocks: [{ from: 40, to: 63, every: 6.5 }, { from: 74, to: 98, every: 3.9 }], foes: [{ kind: 'engine', x: 72.6, once: true }], relics: [{ id: 'marks', x: 8, layer: 1 }, { id: 'hum', x: 37.5, layer: 2, still: { id: 'hum-still', x: 37.5 } }, { id: 'engine', x: 70.2, layer: 3, still: { id: 'engine-still', x: 71.4 } }],
     dangers: { 1: [], 2: ['落石'], 3: ['採掘用魔導機', '落石'] },
   }),
   // Roots catch slow feet, and tusked beasts hold their ground.

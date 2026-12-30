@@ -64,7 +64,9 @@ class FoeFigure {
     this.legs.forEach((leg, i) => { leg.rotation.x = beast ? (i < 2 ? -wind * 0.25 - out * 0.5 : out * 0.45) : (i ? -1 : 1) * out * 0.25; });
     if (this.drill) { // Nobody told it to stop: it bites at the ground until somebody comes near.
       this.effort += ((this.down ? 0 : 1) - this.effort) * Math.min(1, dt * 3); this.drill.rotation.z += dt * (6 + wind * 26 + out * 20) * this.effort; if (threat === undefined && !this.down) { const bite = Math.max(0, Math.sin(time * 5.6)); this.arm.rotation.set(0.42 + bite * 0.2, 0, -0.06); this.body.rotation.x = 0.16 + bite * 0.05; this.body.position.y += Math.sin(time * 38) * 0.008; } }
-    this.root.rotation.set(0, -1.24, 0); this.root.position.y = 0; if (fall) { this.root.rotateX(-fall * (beast ? 0 : 1.42)); this.root.rotateZ(beast ? fall * 1.45 : 0); this.root.position.y = fall * (beast ? 0.36 : 0.42); this.root.position.z = -fall * 1.05; } else this.root.position.z = 0;
+    // A machine does not fall over: it stops, sinks into its joints, and stands there ever after.
+    if (this.drill && fall) { this.root.rotation.set(0, -1.24, 0); this.root.position.y = -fall * 0.1; this.root.position.z = -fall * 1.3; this.body.position.y -= fall * 0.2; this.body.rotation.set(fall * 0.34, 0, fall * 0.07); this.head.rotation.set(fall * 0.5, 0, fall * -0.12); this.arm.rotation.set(fall * 0.3, 0, -0.06); }
+    else { this.root.rotation.set(0, -1.24, 0); this.root.position.y = 0; if (fall) { this.root.rotateX(-fall * (beast ? 0 : 1.42)); this.root.rotateZ(beast ? fall * 1.45 : 0); this.root.position.y = fall * (beast ? 0.36 : 0.42); this.root.position.z = -fall * 1.05; } else this.root.position.z = 0; }
     this.power = foe.hp > 0 ? 0.75 + 0.25 * Math.sin(time * 4) + wind * 0.8 : Math.max(0, this.power - dt * 1.4); for (const m of this.eyes) m.material.color.set(EYE[this.kind]).multiplyScalar(0.12 + this.power * 0.9); (this.glow.material as THREE.SpriteMaterial).opacity = Math.min(1, this.power * 0.55);
   }
 }

@@ -25,7 +25,7 @@ interface Chip { p: THREE.Vector3; v: THREE.Vector3; r: THREE.Euler; s: number; 
 interface Mote { p: THREE.Vector3; v: THREE.Vector3; life: number; max: number; color: THREE.Color; rise: number; home?: THREE.Vector3 }
 
 export class Stage {
-  private renderer: THREE.WebGLRenderer; private scene = new THREE.Scene(); private camera = new THREE.PerspectiveCamera(FOV, 1, 0.1, 40); private room: Room;
+  private renderer: THREE.WebGLRenderer; private scene = new THREE.Scene(); private camera = new THREE.PerspectiveCamera(FOV, 1, 0.1, 160); private room: Room;
   private ray = new THREE.Raycaster(); figure!: GolemFigure; private yard?: Yard; private guests: Resident[] = []; private chosen?: string; private near = false; private hall = { x: 0, y: HALL.row, d: 0 }; private frame = 0; private last = 0; private time = 0; private slow = 0; private ratio = Math.min(2, window.devicePixelRatio || 1);
   private mode: Mode = 'heart'; private power = 6; private build!: Build; private awake = false; private inset = 170; private side = 0; private w = 1; private h = 1;
   private yaw = -0.45; private spin = 0; private yawGoal?: number; private view = { x: 0, y: 1, z: 0, d: 8, pitch: 0.09 }; private lean = 0.09; private zoom = 1; private shake = 0;
@@ -217,8 +217,9 @@ export class Stage {
     if (this.orb.visible && Math.random() < dt * 14) this.mote(this.orb.position, '#' + this.orbHalo.material.color.getHexString(), 0.4, 0.8);
   }
   private cameraWork(dt: number) {
-    const usable = (this.h - this.inset - this.top) / this.h; const aspect = (this.w - this.side) / this.h; const tall = this.figure.height + 0.42 * this.build.parts.head.length; const fit = (height: number, width: number) => Math.max(height / (SPAN * usable), width / (SPAN * aspect)); const goal = { x: 0, y: tall * 0.5 - 0.02, z: 0, d: fit(tall * 1.85 + 0.1, 3.8 + (this.build.parts.arms.girth - 1) * 0.5), pitch: this.lean };
-    if (this.mode === 'heart' && !this.act && !this.charging) Object.assign(goal, { y: tall * 0.44 - 0.12, z: 0.7, d: fit(tall + (usable * this.h > 280 ? 1.95 : 1.05), 3.2), pitch: 0.26 });
+    // On a short screen little is left above the controls: the air around the golem goes first, never the golem.
+    const usable = Math.max(0.12, (this.h - this.inset - this.top) / this.h); const air = Math.min(1, Math.max(0, (usable * this.h - 120) / 140)); const aspect = (this.w - this.side) / this.h; const tall = this.figure.height + 0.42 * this.build.parts.head.length; const fit = (height: number, width: number) => Math.max(height / (SPAN * usable), width / (SPAN * aspect)); const goal = { x: 0, y: tall * 0.5 - 0.02, z: 0, d: fit(tall * (1 + 0.85 * air) + 0.1, 3.8 + (this.build.parts.arms.girth - 1) * 0.5), pitch: this.lean };
+    if (this.mode === 'heart' && !this.act && !this.charging) Object.assign(goal, { y: tall * 0.44 - 0.12, z: 0.7, d: fit(tall + (usable * this.h > 280 ? 1.95 : 0.55 + 0.5 * air), 3.2), pitch: 0.26 });
     else if (this.charge > 0.01 || this.act?.name === 'wake') { goal.d *= 0.9; goal.pitch = -0.02; if (this.act && this.act.cue >= 2) { goal.d *= 1.08; goal.z = 0.3; goal.pitch = 0.1; } }
     const v = this.view; const rate = 4; v.x = damp(v.x, goal.x, rate, dt); v.y = damp(v.y, goal.y, rate, dt); v.z = damp(v.z, goal.z, rate, dt); v.d = damp(v.d, goal.d * this.zoom, rate, dt); v.pitch = damp(v.pitch, goal.pitch, rate, dt); this.shake = Math.max(0, this.shake - dt * 0.12);
     haze(this.scene, v.d, 2.8, 6.2); const s = this.shake; this.camera.position.set(v.x + (Math.random() - 0.5) * s, Math.max(0.05, v.y + Math.sin(v.pitch) * v.d) + (Math.random() - 0.5) * s, v.z + Math.cos(v.pitch) * v.d); this.camera.lookAt(v.x, v.y, v.z); this.camera.setViewOffset(this.w, this.h, this.side / 2, (this.inset - this.top) / 2, this.w, this.h); this.camera.updateProjectionMatrix();

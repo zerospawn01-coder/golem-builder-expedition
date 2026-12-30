@@ -60,6 +60,8 @@ export class Stage {
   setYard(guests: Resident[], chosen: string | undefined, near: boolean) { this.guests = guests; this.chosen = chosen; this.near = near; this.yard?.set(guests, chosen); }
   /** It falls apart where it stands. */
   crumble(id: string) { const guest = this.guests.find((item) => item.id === id); if (!guest || this.view2 !== 'yard') return; const at = slotAt(guest.slot); for (const y of [0.4, 0.9, 1.4]) this.spray(at.clone().add(new THREE.Vector3(0, y, 0.3)), guest.build.parts.torso.mat, 22, 1.5, 2); this.shake = this.calm ? 0 : 0.05; }
+  /** New metal is worked into it where it stands. */
+  temper(id: string) { const guest = this.guests.find((item) => item.id === id); if (!guest || this.view2 !== 'yard') return; const at = slotAt(guest.slot); for (const y of [0.4, 0.9, 1.4]) this.spray(at.clone().add(new THREE.Vector3(0, y, 0.4)), 'iron', 10, 1.2, 1); for (let i = 0; i < 50; i += 1) this.mote(at.clone().add(new THREE.Vector3((Math.random() - 0.5) * 1.1, Math.random() * 1.7, 0.45)), i % 2 ? '#ffd08a' : '#6ff0d8', 1.4, 1.1); }
   /** Something about the golem on the bench changed: it is rebuilt around that. */
   sync(build: Build, awake: boolean, power: number) {
     const changed = JSON.stringify(build) !== JSON.stringify(this.build); if (!changed && awake === this.awake) return; const before = this.build.parts.torso.mat; const mat = build.parts.torso.mat; this.build = build; this.power = power; if (!awake) { this.act = undefined; this.dropRock(); this.charge = 0; this.charging = false; } this.awake = awake;

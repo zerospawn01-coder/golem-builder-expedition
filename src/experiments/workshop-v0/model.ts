@@ -80,13 +80,44 @@ export function forgeHeart(recipe: Recipe, seed: number, id: string, serial: num
 export const heartName = (heart: Heart) => `${ELEMENT_NAME[heart.element]}の心臓 ${String(heart.serial).padStart(3, '0')}`;
 export const levelName = (value: number) => (value >= 72 ? '高い' : value >= 58 ? 'やや高い' : value >= 42 ? '普通' : value >= 28 ? 'やや低い' : '低い');
 
+// ---------------------------------------------------------------- strengthening
+
+/** What a finished golem can still be given, three times in all. How much each gives is up to the heart inside at that moment. */
+export type Boost = 'load' | 'full' | 'pace' | 'adapt';
+export const BOOSTS: Boost[] = ['load', 'full', 'pace', 'adapt'];
+export const BOOST_NAME: Record<Boost, string> = { load: '積載', full: '耐久', pace: '機動', adapt: '耐性' };
+export const MAX_GAINS = 3;
+/** One strengthening, with what it gave. `place` is where a golem has grown used to the ground. */
+export interface Gain { kind: Boost; by: number; place?: string }
+/** Weak, ordinary, strong. */
+export type Bent = 1 | 2 | 3;
+export const BENT_NAME: Record<Bent, string> = { 1: '苦手', 2: '普通', 3: '得意' };
+/** Every trait raises one of them and every flaw lowers one; a very high or very low output or stability does too. */
+const LEANS: Record<Boost, ['output' | 'stability', Trait, Flaw]> = { load: ['output', 'steady', 'drag'], full: ['stability', 'mender', 'brittle'], pace: ['output', 'surge', 'dull'], adapt: ['stability', 'light', 'overheat'] };
+export function bentOf(heart: Heart, kind: Boost): Bent {
+  const [side, good, bad] = LEANS[kind]; return Math.max(1, Math.min(3, Math.round(2 + (heart[side] - 50) / 60 + (heart.trait === good ? 1 : 0) - (heart.flaw === bad ? 1 : 0)))) as Bent;
+}
+const YIELD: Record<Boost, Record<Bent, number>> = { load: { 1: 1, 2: 2, 3: 3 }, full: { 1: 10, 2: 15, 3: 20 }, pace: { 1: 1, 2: 2, 3: 3 }, adapt: { 1: 25, 2: 35, 3: 50 } };
+export const gainOf = (heart: Heart, kind: Boost) => YIELD[kind][bentOf(heart, kind)];
+const sumOf = (gains: Gain[] | undefined, kind: Boost) => (gains ?? []).reduce((sum, gain) => sum + (gain.kind === kind ? gain.by : 0), 0);
+/** Where the collection function of this golem tops out. */
+export const fullOf = (golem: { gains?: Gain[] }) => 100 + sumOf(golem.gains, 'full');
+
 // ---------------------------------------------------------------- golems
+
+/** What a golem has been through. */
+export interface Tale {
+  trips: number; /** Pieces brought home. */ haul: number; /** Keepers beaten. */ foes: number; /** The worst condition it came home in. */ low?: number;
+  /** The latest expeditions, newest first. */ log: Array<{ place: string; layer: 1 | 2 | 3; fn: number; haul: number }>;
+}
 
 /** What a golem is made of. A plan on the bench has nothing more; a finished golem also has its condition. */
 export interface Plan { body: Mat; rune: RuneType; heart?: string }
 export interface Golem extends Plan {
   id: string;
-  /** 回収機能, 1–100. Wear stays until it is mended. */ fn: number;
+  /** Given by the player. Without one it goes by its make and number. */ name?: string;
+  /** 回収機能, from 1 up to `fullOf`. Wear stays until it is mended. */ fn: number;
+  /** What it has been strengthened with, in order. */ gains?: Gain[]; tale?: Tale;
   /** Being mended: from one condition to another, between two moments. */ mend?: { from: number; to: number; start: number; end: number };
 }
 /** The canonical abilities that appear when body, heart and rune come together. They decide where it can go. */
@@ -96,10 +127,13 @@ export function statsFor(body: Mat, rune: RuneType, heart?: Heart): GolemStats {
   if (!heart) { const { power, armor, mobility, work } = calculateGolemStats(body, 'fire', rune); return { power: power - 4, armor, mobility, work }; }
   const base = calculateGolemStats(body, heart.element, rune); return { ...base, power: Math.max(1, base.power + Math.round((heart.output - 50) / 9)) };
 }
+/** The same with what the golem has been strengthened by. */
+export function abilityOf(body: Mat, rune: RuneType, heart: Heart | undefined, gains?: Gain[]): GolemStats { const base = statsFor(body, rune, heart); return { ...base, work: base.work + sumOf(gains, 'load'), mobility: base.mobility + sumOf(gains, 'pace') }; }
 /** Everything the expedition needs to know about how this heart behaves at work. */
-export function madeOf(body: Mat, rune: RuneType, heart: Heart): Made {
+export function madeOf(body: Mat, rune: RuneType, heart: Heart, gains?: Gain[], place?: string): Made {
+  const used = gains?.find((gain) => gain.kind === 'adapt' && gain.place === place)?.by;
   return {
-    stats: statsFor(body, rune, heart),
+    stats: abilityOf(body, rune, heart, gains), ...(gains?.length ? { full: fullOf({ gains }) } : {}), ...(used ? { adapt: used / 100 } : {}),
     wear: (1.45 - 0.9 * (heart.stability / 100)) * (heart.trait === 'steady' ? 0.5 : 1),
     poise: 1.05 - 0.75 * (heart.stability / 100),
     shock: heart.flaw === 'brittle' ? 1.7 : 1, burst: heart.flaw === 'dull' ? 0.65 : 1, drag: heart.flaw === 'drag' ? 0.4 : 0,
@@ -108,14 +142,15 @@ export function madeOf(body: Mat, rune: RuneType, heart: Heart): Made {
     ...(getGolemTraits(body, heart.element, rune).includes('heat_proof') ? { fireproof: true } : {}),
   };
 }
-export const golemName = (golem: Plan, heart?: Heart) => (heart ? `${ELEMENT_NAME[heart.element]}の${BODY_NAME[golem.body]}人形 ${String(heart.serial).padStart(3, '0')}` : `${BODY_NAME[golem.body]}人形`);
+export const kindName = (golem: Plan, heart?: Heart) => (heart ? `${ELEMENT_NAME[heart.element]}の${BODY_NAME[golem.body]}人形 ${String(heart.serial).padStart(3, '0')}` : `${BODY_NAME[golem.body]}人形`);
+export const golemName = (golem: Plan & { name?: string }, heart?: Heart) => golem.name ?? kindName(golem, heart);
 
 // ---------------------------------------------------------------- what it ends up looking like
 
 /** Lines cut into one block: [face, x, y, x, y, …] in that face's 0–1 coordinates. */
 export interface Carving { mesh: string; score: number; strokes: number[][] }
 export interface PartSpec { mat: Mat; girth: number; length: number; carving?: Carving }
-export interface Build { parts: Record<Part, PartSpec>; glow?: { element: Element; color: string; /** 0–1 */ flicker: number; embers: boolean } }
+export interface Build { parts: Record<Part, PartSpec>; glow?: { element: Element; color: string; /** 0–1 */ flicker: number; embers: boolean }; /** Brass and light added by strengthening. */ marks?: Boost[] }
 
 const FRAME: Record<Mat, Record<Part, [number, number]>> = {
   stone: { head: [1, 1], torso: [1.04, 1], arms: [1, 1], legs: [1.02, 0.96] },
@@ -128,16 +163,17 @@ const LEAN: Record<Element, Partial<Record<Part, [number, number]>>> = {
 };
 const RUNE_SPOT: Record<RuneType, { part: Part; mesh: string }> = { attack: { part: 'arms', mesh: 'fore' }, defense: { part: 'arms', mesh: 'upper' }, speed: { part: 'legs', mesh: 'shin' }, regen: { part: 'legs', mesh: 'thigh' } };
 
-export function looksOf(body: Mat, rune: RuneType, heart?: Heart): Build {
+export function looksOf(body: Mat, rune: RuneType, heart?: Heart, gains?: Gain[]): Build {
+  const marks = gains?.length ? { marks: gains.map((gain) => gain.kind) } : {};
   const fierce = heart ? (heart.output - 50) / 50 : -0.1; const calm = heart ? (heart.stability - 50) / 50 : 0; const roll = dice((heart?.seed ?? 1) + 99); const odd = () => (heart ? (roll() - 0.5) * 0.12 : 0);
   const heartShape: Record<Part, [number, number]> = { head: [-0.1 * fierce, 0.08 * fierce], torso: [0.16 * fierce, 0.08 * calm], arms: [0.42 * fierce, 0.08 * fierce], legs: [0.3 * calm, -0.1 * calm] };
   const part = (id: Part): PartSpec => { const lean = (heart && LEAN[heart.element][id]) ?? [0, 0]; const size = (i: 0 | 1) => Math.max(0.6, Math.min(1.55, FRAME[body][id][i] + heartShape[id][i] + lean[i] + odd())); return { mat: body, girth: size(0), length: size(1) }; };
   const parts = { head: part('head'), torso: part('torso'), arms: part('arms'), legs: part('legs') };
   const spot = RUNE_SPOT[rune]; parts[spot.part].carving = { mesh: spot.mesh, score: 0.75, strokes: [[4, ...FIGURE[rune].flatMap(([x, y]) => [+(0.5 + x * 0.32).toFixed(3), +(0.5 - y * 0.32).toFixed(3)])]] };
-  if (!heart) return { parts };
+  if (!heart) return { parts, ...marks };
   // Its power runs out from the socket through the chest: many veins when fierce, jagged ones when unstable.
   const count = 4 + Math.round(heart.output / 14); const jag = 0.012 + 0.09 * (1 - heart.stability / 100); const strokes: number[][] = [];
   for (let i = 0; i < count; i += 1) { let angle = Math.PI * (0.94 + (1.12 * (i + 0.5)) / count) + (roll() - 0.5) * 0.2; let x = 0.5 + Math.cos(angle) * 0.13; let y = 0.73 + Math.sin(angle) * 0.13; const line = [4, x, y]; const steps = 4 + Math.round(heart.output / 25); for (let k = 0; k < steps; k += 1) { angle += (roll() - 0.5) * 14 * jag; x += Math.cos(angle) * 0.085 + (roll() - 0.5) * jag; y += Math.sin(angle) * 0.085 + (roll() - 0.5) * jag; if (x < 0.06 || x > 0.94 || y < 0.05 || y > 0.95) break; line.push(+x.toFixed(3), +y.toFixed(3)); } if (line.length >= 7) strokes.push(line); }
   parts.torso.carving = { mesh: 'torso', score: 0.35 + 0.65 * (heart.output / 100), strokes };
-  return { parts, glow: { element: heart.element, color: ELEMENT_COLOR[heart.element], flicker: 1 - heart.stability / 100, embers: heart.flaw === 'overheat' } };
+  return { parts, ...marks, glow: { element: heart.element, color: ELEMENT_COLOR[heart.element], flicker: 1 - heart.stability / 100, embers: heart.flaw === 'overheat' } };
 }

@@ -106,6 +106,8 @@ export interface Made {
   heat?: { after: number; rate: number };
   /** Burning ground does not harm it. */
   fireproof?: boolean;
+  /** Where its collection function tops out, if not at 100. */ full?: number;
+  /** The share of this place's hazards it has learned to shrug off, 0–1. */ adapt?: number;
 }
 
 export interface LiveGolem {
@@ -183,7 +185,7 @@ export const layerAt = (x: number): Layer => (x < LAYERS[2].from ? 1 : x < LAYER
 export const gravityAt = (x: number, place: Place = RUIN) => place.fields.find((field) => x >= field.from && x <= field.to)?.g ?? 0;
 
 export function speedOf(stats: GolemStats, fn: number, loadRatio: number, gravity: number) {
-  return (1.8 + 0.2 * stats.mobility) * (1 - 0.3 * Math.min(1, loadRatio)) * (0.68 + 0.32 * (fn / 100)) * (gravity ? 0.8 : 1);
+  return (1.8 + 0.2 * stats.mobility) * (1 - 0.3 * Math.min(1, loadRatio)) * (0.68 + 0.32 * Math.min(1, fn / 100)) * (gravity ? 0.8 : 1);
 }
 export const rockDamage = (stats: GolemStats) => Math.max(3, 20 - 1.2 * stats.armor);
 /** Digging itself wears the working parts; a strong golem bites cleanly. */
@@ -289,18 +291,19 @@ function tickTrip(world: World, place: Place, golem: LiveGolem, trip: Trip, emit
   golem.fn -= drain * STEP;
   trip.toll.wear += drain * STEP;
   if (golem.made) {
-    golem.fn = Math.min(100, golem.fn + golem.made.mend * STEP);
+    golem.fn = Math.min(golem.made.full ?? 100, golem.fn + golem.made.mend * STEP);
     const { heat } = golem.made;
     if (heat && trip.time > heat.after) { golem.fn -= heat.rate * STEP; trip.toll.heat = (trip.toll.heat ?? 0) + heat.rate * STEP; }
   }
   else if (golem.rune === 'regen') golem.fn = Math.min(100, golem.fn + 0.45 * STEP);
 
+  const used = 1 - (golem.made?.adapt ?? 0);
   const snag = place.snags?.some(within) ? snagOf(stats) * (1 - (golem.made?.lift ?? 0)) : 0;
-  if (snag) { const damage = SNAG_WEAR * snag * wearing * STEP; golem.fn -= damage; trip.toll.snag = (trip.toll.snag ?? 0) + damage; }
+  if (snag) { const damage = SNAG_WEAR * snag * wearing * used * STEP; golem.fn -= damage; trip.toll.snag = (trip.toll.snag ?? 0) + damage; }
   const haze = place.hazes?.find(within); const gust = haze?.kind === 'gust' ? gustAt(trip.time) : 0;
-  if (haze) { const damage = haze.rate * hazeOn(haze.kind, golem, stats, weight / capacity) * (haze.kind === 'gust' ? gust * 2 : 1) * STEP; golem.fn -= damage; trip.toll[haze.kind] = (trip.toll[haze.kind] ?? 0) + damage; }
+  if (haze) { const damage = haze.rate * hazeOn(haze.kind, golem, stats, weight / capacity) * (haze.kind === 'gust' ? gust * 2 : 1) * used * STEP; golem.fn -= damage; trip.toll[haze.kind] = (trip.toll[haze.kind] ?? 0) + damage; }
   const ember = golem.made?.fireproof ? undefined : place.embers?.find(within);
-  if (ember) { golem.fn -= ember.rate * STEP; trip.toll.ember = (trip.toll.ember ?? 0) + ember.rate * STEP; }
+  if (ember) { golem.fn -= ember.rate * used * STEP; trip.toll.ember = (trip.toll.ember ?? 0) + ember.rate * used * STEP; }
 
   tickRock(world, place, golem, trip, stats, emit);
   // Whatever makes it back to the first layer makes it home.
@@ -320,7 +323,7 @@ function tickTrip(world: World, place: Place, golem: LiveGolem, trip: Trip, emit
     // It leans into the weight and keeps walking: slower and wearing, but it never drops to its knees.
     const press = pressOf(golem, weight, gravity);
     trip.strain += (Math.min(1, press) - trip.strain) * Math.min(1, 3 * STEP);
-    const damage = press * (2 + 1.15 * burden(golem, weight)) * golem.made.poise * PRESS_WEAR * STEP;
+    const damage = press * (2 + 1.15 * burden(golem, weight)) * golem.made.poise * PRESS_WEAR * used * STEP;
     golem.fn -= damage;
     trip.toll.kneel += damage;
   } else if (gravity) {
@@ -398,7 +401,7 @@ function tickDig(world: World, place: Place, golem: LiveGolem, trip: Trip, stats
 
   const seconds = vein ? (3.4 / (0.4 + 0.12 * stats.work)) * (ore === 'crystal' ? 1.5 : 1) / surgeOf(golem, trip) : 0.7;
   const before = Math.floor(trip.work * 4);
-  trip.work += (STEP / seconds) * (0.4 + 0.6 * (golem.fn / 100));
+  trip.work += (STEP / seconds) * (0.4 + 0.6 * Math.min(1, golem.fn / 100));
   if (Math.floor(trip.work * 4) !== before) emit({ kind: 'strike', x: trip.x });
   if (trip.work < 1) return;
 
@@ -443,7 +446,7 @@ function tickRock(world: World, place: Place, golem: LiveGolem, trip: Trip, stat
     if (trip.rock.t > 0) return;
     const hit = Math.abs(trip.rock.x - trip.x) < 1.3;
     if (hit) {
-      const damage = rockDamage(stats) * (golem.made?.shock ?? 1);
+      const damage = rockDamage(stats) * (golem.made?.shock ?? 1) * (1 - (golem.made?.adapt ?? 0));
       golem.fn -= damage;
       trip.toll.rock += damage;
       trip.toll.rockHits += 1;

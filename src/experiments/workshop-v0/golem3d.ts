@@ -1,6 +1,6 @@
 /** The figure itself: hewn blocks regenerated from the build, brass joints, carvings that hold light, and poses. */
 import * as THREE from 'three';
-import { ELEMENT_COLOR, type Build, type Carving, type Element, type Mat, type Part, type PartSpec } from './model';
+import { ELEMENT_COLOR, type Boost, type Build, type Carving, type Element, type Mat, type Part, type PartSpec } from './model';
 
 export type BlockName = 'head' | 'torso' | 'upper' | 'fore' | 'thigh' | 'shin';
 export const BLOCK_PART: Record<BlockName, Part> = { head: 'head', torso: 'torso', upper: 'arms', fore: 'arms', thigh: 'legs', shin: 'legs' };
@@ -308,6 +308,20 @@ export class GolemFigure {
       });
       for (const block of ['thigh', 'shin'] as const) this.surfaces.get(block)!.redraw(legs.carving?.mesh === block ? legs.carving : undefined, this.blocks.get(block)!.geometry.userData.faces);
     }
+    if (!only) this.adorn();
+  }
+  /** What strengthening leaves on the body: bands for endurance, shoulder plates for load, shin rings for pace, lit bracelets for the ground it knows. */
+  private adorn() {
+    const { marks = [], parts: { arms, legs } } = this.build; if (!marks.length) return; const { brass, ball } = parts(); const s = this.size; const count = (kind: Boost) => marks.filter((mark) => mark === kind).length; const arm = 0.265 * arms.girth; const leg = 0.305 * legs.girth;
+    // Flat pieces that close around a block and turn its hewn corners.
+    const band = (parent: THREE.Object3D, w: number, d: number, h: number, y: number, material: THREE.Material, trim = false) => { const [x, z] = [w / 2, d / 2]; const [a, b] = [x * 0.87, z * 0.87]; const turn = [[a, z], [x, b], [x, -b], [a, -z], [-a, -z], [-x, -b], [-x, b], [-a, z]]; turn.forEach(([x0, z0], n) => { const [x1, z1] = turn[(n + 1) % 8]; const m = this.mesh(new THREE.BoxGeometry(Math.hypot(x1 - x0, z1 - z0) + 0.012, h, 0.022), material, parent); m.geometry.userData.own = true; m.position.set((x0 + x1) / 2, y, (z0 + z1) / 2); m.rotation.y = -Math.atan2(z1 - z0, x1 - x0); m.userData.trim = trim; }); for (const side of [-1, -0.5, 0.5, 1]) { const stud = this.mesh(ball, brass, parent); stud.scale.setScalar(h * 0.3); stud.position.set(a * side * 0.92, y, z + 0.014); stud.userData.trim = trim; } }; const hoop = new THREE.MeshStandardMaterial({ color: '#c8924a', metalness: 0.55, roughness: 0.42 });
+    for (let i = 0; i < count('full'); i += 1) { const t = 0.26 + i * 0.13; band(this.body, s.torsoW * (0.74 + 0.34 * t), s.torsoD * (0.84 + 0.14 * t), 0.055, s.torsoH * (0.02 + t), hoop, true); }
+    const lit = new THREE.MeshStandardMaterial({ color: '#2c4a45', emissive: '#6ff0d8', emissiveIntensity: 0.75, roughness: 0.4 });
+    for (const limb of this.arms) {
+      for (let i = 0; i < count('load'); i += 1) { const m = this.mesh(ball, brass, limb.root); m.scale.set(arm * (0.86 - i * 0.16), arm * 0.24, arm * (0.9 - i * 0.16)); m.position.set(arm * 0.06, arm * (0.44 + i * 0.17), 0); m.rotation.z = -0.2; }
+      for (let i = 0; i < count('adapt'); i += 1) { const t = 0.2 + i * 0.2; const k = 1.14 - 0.34 * (1 - t); band(limb.mid, arm * 1.42 * k, arm * 1.5 * k, arm * 0.14, -s.fore * (1.04 - t), lit); }
+    }
+    for (const limb of this.legs) for (let i = 0; i < count('pace'); i += 1) { const t = 0.3 + i * 0.22; const k = 1.1 - 0.24 * t; band(limb.mid, leg * 1.22 * k, leg * 1.28 * k, leg * 0.15, -s.shin * (1.02 - t), hoop); }
   }
   private dropTouch(object: THREE.Object3D) { object.traverse((child) => { const i = this.touch.indexOf(child as THREE.Mesh); if (i >= 0) this.touch.splice(i, 1); }); }
   private surfaceZ(mesh: THREE.Mesh, x: number, y: number) {

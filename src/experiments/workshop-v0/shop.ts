@@ -1,6 +1,6 @@
 /** What the workshop owns: material, hearts, golems, and the one expedition under way. Pure and savable. */
 import type { RuneType } from '../../types';
-import { STEP, advance, createWorld, recall as callBack, type Layer, type Report, type SimEvent, type World } from '../live-expedition-v0/sim';
+import { STEP, advance, createWorld, recall as callBack, wakeFoes, type Layer, type Report, type SimEvent, type World } from '../live-expedition-v0/sim';
 import { BODIES, ELEMENTS, dice, forgeHeart, golemName, madeOf, type Element, type Golem, type Heart, type Mat } from './model';
 
 export const SHOP_KEY = 'golem_builder_workshop_v0_state';
@@ -74,7 +74,7 @@ export function takeApart(shop: Shop, id: string): Shop {
 export const PACE = 1.7; export const MAX_ABSENCE = 900;
 export function send(shop: Shop, now: number): Shop {
   const golem = onBench(shop); const heart = heartOf(shop, golem); if (shop.away || !golem.awake || !heart) return shop; const { layer, keep } = shop.orders;
-  const world: World = { ...createWorld(now % 1000003), stock: { wood: 0, stone: 0, iron: 0, crystal: 0 }, rubble: 100, trips: 1, golems: [{
+  const world: World = { ...createWorld(now % 1000003), stock: { wood: 0, stone: 0, iron: 0, crystal: 0 }, rubble: 100, trips: 1, foes: wakeFoes(), golems: [{
     id: golem.id, body: golem.body, core: heart.element, rune: golem.rune, fn: 100, orders: { layer, load: 1, keep }, made: madeOf(golem.body, golem.rune, heart),
     trip: { x: 0, dir: 1, mode: 'walk', modeTime: 0, time: 0, strain: 0, cargo: [], dug: {}, work: 0, rockTimer: 2.5, toll: { kneel: 0, kneelHits: 0, rock: 0, rockHits: 0, wear: 0 } },
   }] };

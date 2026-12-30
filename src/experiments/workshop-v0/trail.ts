@@ -1,7 +1,8 @@
 /** The ruin seen through the scrying mirror: the same golem, at work, following the orders it was given. */
 import * as THREE from 'three';
-import { FIELDS, ROCKFALLS, RUBBLE_X, VEINS, statsOf, type LiveGolem, type SimEvent, type World } from '../live-expedition-v0/sim';
+import { FIELDS, REACH, ROCKFALLS, RUBBLE_X, SWING, VEINS, statsOf, type LiveGolem, type SimEvent, type World } from '../live-expedition-v0/sim';
 import { GolemFigure, halo, hewn, oreMaterial, orePiece, parts, rand, surfaceOf, type Pose } from './golem3d';
+import { FoeLine } from './foes';
 import type { Build } from './model';
 import { FIGURE } from './sigil';
 
@@ -12,13 +13,13 @@ const VEIL = `varying vec2 vUv; uniform float uTime, uForce; uniform vec3 uColor
 export class Trail {
   readonly scene = new THREE.Scene(); figure?: GolemFigure; private id = ''; private stride = 0; private lastX = 0; private veins = new Map<string, THREE.Object3D[]>(); private rubble: THREE.Mesh[] = []; private time = { value: 0 };
   private rock = new THREE.Mesh(hewn({ w: 0.7, h: 0.62, d: 0.6, seed: 77 }, 'stone', 7), oreMaterial('stone')); private mark: THREE.Mesh; private key: THREE.SpotLight; private glow = new THREE.PointLight('#5aa8ff', 0, 7, 1.5); private marks: THREE.MeshBasicMaterial[] = [];
-  x = 0; dir: 1 | -1 = 1;
+  private foes: FoeLine; private flinch = 0; private dodge = 0; x = 0; dir: 1 | -1 = 1; /** Where to look: halfway between the two while they fight. */ gaze = 0; fighting = false;
 
   constructor(environment: THREE.Texture | null) {
     const { scene } = this; scene.background = new THREE.Color('#0d1420'); scene.fog = new THREE.Fog('#152031', 8, 21); scene.environment = environment; scene.environmentIntensity = 0.3; const { dark } = parts(); const stone = surfaceOf('stone');
     scene.add(new THREE.HemisphereLight('#9db6d8', '#3a2c22', 1.9)); const back = new THREE.DirectionalLight('#8fc0ff', 1.5); back.position.set(2, 4, -5); scene.add(back); this.key = new THREE.SpotLight('#ffe8cc', 150, 18, 0.62, 0.8, 1.6); this.key.castShadow = true; this.key.shadow.mapSize.set(1024, 1024); this.key.shadow.bias = -0.0008; this.key.shadow.normalBias = 0.02; scene.add(this.key, this.key.target, this.glow);
     const tiled = (t: THREE.Texture, x: number, y: number) => { const c = t.clone(); c.repeat.set(x, y); c.needsUpdate = true; return c; };
-    const floor = new THREE.Mesh(new THREE.PlaneGeometry(130, 14), new THREE.MeshStandardMaterial({ map: tiled(stone.map, 44, 5), bumpMap: tiled(stone.bumpMap, 44, 5), bumpScale: 5, roughness: 0.9, color: '#8593a6' })); floor.rotation.x = -Math.PI / 2; floor.position.set(50, 0, -1); floor.receiveShadow = true; scene.add(floor);
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(130, 28), new THREE.MeshStandardMaterial({ map: tiled(stone.map, 44, 10), bumpMap: tiled(stone.bumpMap, 44, 10), bumpScale: 5, roughness: 0.9, color: '#8593a6' })); floor.rotation.x = -Math.PI / 2; floor.position.set(50, 0, 6); floor.receiveShadow = true; scene.add(floor);
     const pillarMaterial = new THREE.MeshStandardMaterial({ map: stone.map, bumpMap: stone.bumpMap, bumpScale: 5, roughness: 0.95, vertexColors: true, flatShading: true, color: '#73829a' }); const place = new THREE.Object3D();
     const lined = (geometry: THREE.BufferGeometry, count: number, put: (i: number) => void) => { const inst = new THREE.InstancedMesh(geometry, pillarMaterial, count); for (let i = 0; i < count; i += 1) { place.rotation.set(0, 0, 0); place.scale.setScalar(1); put(i); place.updateMatrix(); inst.setMatrixAt(i, place.matrix); } inst.receiveShadow = true; inst.frustumCulled = false; scene.add(inst); };
     const every = 4.6; const n = 26; lined(hewn({ w: 1.05, h: 2.1, d: 1, seed: 301 }, 'stone', 7), n * 3, (i) => { const k = Math.floor(i / 3); const up = i % 3; const broken = rand(k + 4) > 0.74 && up === 2; place.position.set(-6 + k * every + rand(k) * 0.9, broken ? 0.4 : 1.03 + up * 2.05, broken ? -1.9 : -3.3); place.rotation.set(0, Math.floor(rand(i) * 4) * 1.57, broken ? 1.4 : 0); });
@@ -31,20 +32,24 @@ export class Trail {
     for (let i = 0; i < 12; i += 1) { const m = new THREE.Mesh(hewn({ w: 0.95, h: 0.75, d: 0.9, seed: 340 + i }, 'stone', 6), pillarMaterial); m.position.set(RUBBLE_X + 0.05 + (i % 2) * 0.5, 0.35 + Math.floor(i / 3) * 0.66, -0.9 + (i % 3) * 0.85); m.rotation.set(rand(i), rand(i + 3) * 3, rand(i + 6) * 0.5); m.castShadow = true; this.rubble.push(m); scene.add(m); }
     this.rock.castShadow = true; this.rock.visible = false; this.mark = new THREE.Mesh(new THREE.RingGeometry(0.5, 0.62, 32), new THREE.MeshBasicMaterial({ color: '#ff3b1e', transparent: true, depthWrite: false })); this.mark.rotation.x = -Math.PI / 2; this.mark.position.y = 0.03; this.mark.visible = false; scene.add(this.rock, this.mark);
     for (const x of [71, 81, 93]) { const h = halo('#4a9dff', 3.6); h.position.set(x + 0.3, 0.5, -0.3); h.material.opacity = 0.4; scene.add(h); }
+    this.foes = new FoeLine(scene);
   }
 
-  enter(id: string, build: Build) { if (this.id === id && this.figure) return; if (this.figure) this.scene.remove(this.figure.root); this.id = id; this.figure = new GolemFigure(structuredClone(build)); if (build.glow) this.figure.setHeart(build.glow.color, 1); this.figure.setEyes(1); this.scene.add(this.figure.root); this.lastX = 0; }
+  enter(id: string, build: Build, world: World) { this.foes.meet(world.foes); if (this.id === id && this.figure) return; if (this.figure) this.scene.remove(this.figure.root); this.id = id; this.figure = new GolemFigure(structuredClone(build)); if (build.glow) this.figure.setHeart(build.glow.color, 1); this.figure.setEyes(1); this.scene.add(this.figure.root); this.lastX = 0; }
+
+  react(event: SimEvent) { this.foes.react(event as { kind: string }); if (event.kind === 'foeHit') this.flinch = 1; if (event.kind === 'foeMiss') this.dodge = 1; }
 
   update(dt: number, time: number, world: World, golem: LiveGolem) {
     const trip = golem.trip!; const { figure } = this; if (!figure) return; this.time.value = time; this.x = trip.x; this.dir = trip.dir; const moved = Math.abs(trip.x - this.lastX); this.lastX = trip.x; if (moved < 3) this.stride += (moved * 1.75) / Math.max(0.6, figure.build.parts.legs.length); const t = trip.modeTime; const fn = golem.fn / 100;
     const pose: Pose = { awake: 1, sag: (1 - fn) * 0.55 + Math.min(1, trip.strain) * 0.35, time, tremble: trip.strain > 0.6 ? 0.6 : fn < 0.3 ? 0.25 : 0 };
     if (trip.mode === 'walk') pose.walk = this.stride; if (trip.mode === 'kneel') pose.kneel = Math.min(1, t / 0.16) * Math.min(1, Math.max(0, (1.9 - t) / 0.45));
     if (trip.mode === 'dig') { const f = (trip.work * 4) % 1; pose.swing = f < 0.7 ? 1 - f / 0.7 : (f - 0.7) / 0.3; } if (trip.mode === 'break') { const f = trip.work / 0.8; pose.swing = f < 0.65 ? 1 - f / 0.65 : (f - 0.65) / 0.35; }
-    figure.root.position.set(trip.x, 0, 0); figure.root.rotation.y = THREE.MathUtils.damp(figure.root.rotation.y, trip.dir * 1.32, 6, dt); figure.setPack(statsOf(golem).work, trip.cargo); const flicker = fn < 0.4 ? 0.55 + 0.45 * Math.abs(Math.sin(time * 17) * Math.sin(time * 5.3)) : 1; figure.setEyes((0.35 + 0.65 * fn) * flicker); figure.aura.uPower.value = (0.3 + 0.7 * fn) * flicker; figure.root.updateMatrixWorld(true); figure.pose(pose);
+    this.fighting = trip.mode === 'fight'; this.gaze = trip.x + (this.fighting ? REACH * 0.5 : trip.dir * 0.45); this.flinch = Math.max(0, this.flinch - dt * 3.2); this.dodge = Math.max(0, this.dodge - dt * 2.4); if (this.fighting) { const f = trip.work / SWING; pose.swing = f < 0.7 ? 1 - f / 0.7 : (f - 0.7) / 0.3; pose.sag = (pose.sag ?? 0) + this.flinch * 0.5; } const step = this.fighting ? Math.max(0, (trip.work / SWING - 0.7) / 0.3) * 0.28 - this.flinch * 0.22 - Math.sin(this.dodge * Math.PI) * 0.6 : 0;
+    this.foes.update(dt, time, world.foes, trip.x, trip.threat); figure.root.position.set(trip.x + step, 0, 0); figure.root.rotation.y = THREE.MathUtils.damp(figure.root.rotation.y, trip.dir * 1.32, 6, dt); figure.setPack(statsOf(golem).work, trip.cargo); const flicker = fn < 0.4 ? 0.55 + 0.45 * Math.abs(Math.sin(time * 17) * Math.sin(time * 5.3)) : 1; figure.setEyes((0.35 + 0.65 * fn) * flicker); figure.aura.uPower.value = (0.3 + 0.7 * fn) * flicker; figure.root.updateMatrixWorld(true); figure.pose(pose);
     this.key.position.set(trip.x + 2, 6, 5); this.key.target.position.set(trip.x, 0.6, 0); const near = trip.x > 62; this.glow.position.set(trip.x < 76 ? 71 : trip.x < 87 ? 81 : 93, 1, 0.4); this.glow.intensity = near ? 4 : 0;
     for (const vein of VEINS) { const pieces = this.veins.get(vein.id)!; const left = 1 - (trip.dug[vein.id] ?? 0) / vein.units; pieces.forEach((piece, i) => { piece.visible = i / pieces.length < left || left > 0.99; }); } this.rubble.forEach((m, i) => { m.visible = i < Math.ceil((world.rubble / 100) * this.rubble.length); }); this.marks.forEach((m, i) => { m.opacity = 0.42 + 0.25 * Math.sin(time * 1.3 + i * 2); });
     this.rock.visible = this.mark.visible = !!trip.rock; if (trip.rock) { const fall = Math.max(0, (0.4 - trip.rock.t) / 0.4); this.mark.position.x = trip.rock.x; (this.mark.material as THREE.MeshBasicMaterial).opacity = 0.5 + 0.5 * Math.sin(time * 22); this.rock.position.set(trip.rock.x, 6.2 - fall * fall * 4.4, 0); this.rock.rotation.set(time * 3, time * 2, 0); this.rock.visible = fall > 0; }
   }
   /** Where in the ruin an event happened, for dust and sparks. */
-  spot(event: SimEvent): THREE.Vector3 { const low = event.kind === 'strike' || event.kind === 'ore'; return new THREE.Vector3(event.x + (low ? 1.05 : event.kind === 'crash' ? 0.2 : 0), event.kind === 'rockHit' ? 2 : event.kind === 'crash' ? 1.2 : low ? 0.4 : 0.1, 0.2); }
+  spot(event: SimEvent): THREE.Vector3 { if (event.kind === 'blow' || event.kind === 'foeDown') return new THREE.Vector3(event.x - 0.55, 1.15, 0.4); if (event.kind === 'foeHit' || event.kind === 'foeMiss') return new THREE.Vector3(event.x + 0.5, 1.2, 0.4); const low = event.kind === 'strike' || event.kind === 'ore'; return new THREE.Vector3(event.x + (low ? 1.05 : event.kind === 'crash' ? 0.2 : 0), event.kind === 'rockHit' ? 2 : event.kind === 'crash' ? 1.2 : low ? 0.4 : 0.1, 0.2); }
 }

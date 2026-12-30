@@ -2,13 +2,13 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import './workshop.css';
 import { surfaceOf } from './golem3d';
 import { BODIES, BODY_NAME, ELEMENTS, ELEMENT_COLOR, ELEMENT_NAME, FLAWS, RUNES, RUNE_NAME, TRAITS, golemName, heartName, levelName, looksOf, statsFor, type Element, type Heart, type Mat } from './model';
-import { LAYERS, ORE_NAME, capacityOf, statsOf, weightOf, type Layer, type Ore, type SimEvent } from '../live-expedition-v0/sim';
+import { FOES, LAYERS, ORE_NAME, capacityOf, statsOf, weightOf, type Layer, type Ore, type SimEvent } from '../live-expedition-v0/sim';
 import { BODY_COST, HEART_BACK, HEART_COST, MAX_GOLEMS, awaken, breakUp, canForge, forge, freeBody, heartOf, holderOf, learn, loadShop, mount, onBench, progress, recall, saveShop, send, setBody, setRune, sleep, startNext, takeApart, toBench, type Shop, type TripReport } from './shop';
 import { FIGURE } from './sigil';
 import { sound } from './sound';
 import { Stage, type Mode } from './stage';
 
-const LAYER_NOTE: Record<Layer, string> = { 1: '近い・落石', 2: '遠い・歪み', 3: '瓦礫・強い歪み' }; const ORES: Ore[] = ['wood', 'stone', 'iron', 'crystal'];
+const LAYER_NOTE: Record<Layer, string> = { 1: '牙獣・落石', 2: 'トロール・歪み', 3: '守護像・強い歪み' }; const ORES: Ore[] = ['wood', 'stone', 'iron', 'crystal'];
 const ORE_DOT: Record<Ore, string> = { wood: '#b0834c', stone: '#a39e94', iron: '#8fa3b8', crystal: '#7fd0ff' };
 const WHY = { LOAD: '荷が満ちて戻った', WORN: '回収機能が限界を割って戻った', EMPTY: '掘る物が尽きて戻った', RECALL: '呼び戻した' } as const;
 const tint = (color: string) => ({ '--c': color } as React.CSSProperties);
@@ -23,11 +23,12 @@ const HeartCard: React.FC<{ heart: Heart; note?: string; onBreak?: () => void }>
 /** What it achieved, then what went wrong: the two things the next making starts from. */
 const Report: React.FC<{ report: TripReport }> = ({ report }) => {
   const got = [...ORES.map((ore) => [ORE_NAME[ore], report.cargo.filter((item) => item === ore).length, ORE_DOT[ore]] as const), ...ELEMENTS.map((id) => [`${ELEMENT_NAME[id]}の核`, report.found[id], ELEMENT_COLOR[id]] as const)].filter(([, count]) => count);
-  const harm = ([['歪みで膝をついた', report.toll.kneelHits, report.toll.kneel], ['落石に打たれた', report.toll.rockHits, report.toll.rock], ['働いて擦り減った', 0, report.toll.wear], ['熱で傷んだ', 0, report.toll.heat ?? 0]] as const).filter(([, , amount]) => amount >= 1).sort((a, b) => b[2] - a[2]).slice(0, 3);
+  const harm = ([...(report.foes ?? []).filter((foe) => foe.hits).length ? [['敵に打たれた', report.foes!.reduce((sum, foe) => sum + foe.hits, 0), report.toll.foe ?? 0] as const] : [], ['歪みで膝をついた', report.toll.kneelHits, report.toll.kneel], ['落石に打たれた', report.toll.rockHits, report.toll.rock], ['働いて擦り減った', 0, report.toll.wear], ['熱で傷んだ', 0, report.toll.heat ?? 0]] as const).filter(([, , amount]) => amount >= 1).sort((a, b) => b[2] - a[2]).slice(0, 3);
   return <div className="ws-report" data-lost={report.lost || undefined}>
     <strong>{report.name}{report.lost ? 'は帰らなかった' : 'が帰った'}</strong>
     <span>{report.lost ? `${LAYERS[report.x < 34 ? 1 : report.x < 66 ? 2 : 3].name}で崩れ、心臓も失われた` : `${report.reason ? WHY[report.reason] : ''}・${Math.round(report.time ?? 0)}秒`}{report.breaking ? `・瓦礫に${Math.round(report.breaking)}秒` : ''}</span>
     {!report.lost && <span className="ws-haul">{got.length ? got.map(([name, count, color]) => <b key={name}><i style={{ background: color }} />{name} {count}</b>) : '手ぶら'}</span>}
+    {!!report.foes?.length && <span className="ws-fought">{report.foes.map((foe) => <b key={foe.kind} data-won={foe.hp <= 0 || undefined}>{FOES[foe.kind].name}{foe.hp <= 0 ? `を${foe.blows}撃で倒した` : 'に敵わなかった'}</b>)}</span>}
     {harm.map(([name, hits, amount]) => <span key={name} className="ws-cause"><span>{name}{hits ? ` ${hits}度` : ''}</span><i><b style={{ width: `${Math.min(100, amount)}%` }} /></i></span>)}
   </div>;
 };
@@ -63,7 +64,7 @@ export default function Workshop() {
   }, []);
 
   const golem = onBench(shop); const heart = heartOf(shop, golem); const stats = statsFor(golem.body, golem.rune, heart); const { awake } = golem; const { orders, report } = shop; const knows = (what: string) => shop.knows.includes(what);
-  const picked = shop.hearts.find((item) => item.id === pick); const abroad = shop.away?.world.golems[0]; const trip = abroad?.trip; const here = shop.golems.filter((item) => item.id !== shop.away?.id); const isAway = (id: string) => !!shop.away && holderOf(shop, id)?.id === shop.away.id;
+  const picked = shop.hearts.find((item) => item.id === pick); const abroad = shop.away?.world.golems[0]; const trip = abroad?.trip; const rival = trip?.mode === 'fight' ? shop.away?.world.foes?.find((foe) => foe.hp > 0) : undefined; const here = shop.golems.filter((item) => item.id !== shop.away?.id); const isAway = (id: string) => !!shop.away && holderOf(shop, id)?.id === shop.away.id;
   const swatches = useMemo(() => Object.fromEntries(BODIES.map((id) => [id, typeof document === 'undefined' ? '' : `url(${(surfaceOf(id).map.image as HTMLCanvasElement).toDataURL('image/jpeg', 0.8)})`])) as Record<Mat, string>, []);
 
   const go = (next: Mode) => { sound.wake(); sound.tap(); setMode(next); setPick(undefined); setReading(false); setSure(false); stageRef.current?.setMode(next); };
@@ -83,10 +84,11 @@ export default function Workshop() {
     <header className="ws-top">
       {!mirror && <dl className="ws-stats">{([['力', stats.power], ['守', stats.armor], ['速', stats.mobility], ['荷', stats.work]] as const).map(([name, value]) => <div key={name}><dt>{name}</dt><dd><i style={{ width: `${Math.min(100, (value / 16) * 100)}%` }} /></dd></div>)}</dl>}
       {mirror && trip && <div className="ws-stats ws-gauges"><div><span>荷</span><i><b style={{ width: `${(weightOf(trip.cargo) / capacityOf(statsOf(abroad!))) * 100}%` }} /></i></div><div data-low={abroad!.fn < abroad!.orders.keep || undefined}><span>回収機能</span><i><b style={{ width: `${abroad!.fn}%` }} /><u style={{ left: `${abroad!.orders.keep}%` }} /></i></div></div>}
-      {trip && <button type="button" className="ws-mini ws-eye" data-low={abroad!.fn < abroad!.orders.keep || undefined} onClick={() => { sound.tap(); setMirror(!mirror); }} aria-label={mirror ? '工房へ戻る' : '遠見の鏡で見る'}><svg viewBox="0 0 40 40"><circle cx="20" cy="20" r="17" /><circle cx="20" cy="20" r="17" pathLength={100} strokeDasharray={`${abroad!.fn} 100`} className="ws-ring" /></svg><b>鏡</b></button>}
+      {trip && <button type="button" className="ws-mini ws-eye" data-fight={rival ? true : undefined} data-low={abroad!.fn < abroad!.orders.keep || undefined} onClick={() => { sound.tap(); setMirror(!mirror); }} aria-label={mirror ? '工房へ戻る' : '遠見の鏡で見る'}><svg viewBox="0 0 40 40"><circle cx="20" cy="20" r="17" /><circle cx="20" cy="20" r="17" pathLength={100} strokeDasharray={`${abroad!.fn} 100`} className="ws-ring" /></svg><b>鏡</b></button>}
       {report && !reading && !trip && <button type="button" className="ws-mini ws-back" data-lost={report.lost || undefined} onClick={() => { sound.tap(); setReading(true); }}>{report.lost ? '未帰還' : '帰還'}</button>}
       <button type="button" className="ws-mini" aria-label={on ? '音を消す' : '音を出す'} data-off={!on || undefined} onClick={() => { sound.wake(); setOn(sound.toggle()); }}>♪</button>
     </header>
+    {mirror && rival && <div className="ws-foe"><b>{FOES[rival.kind].name}</b><i><b style={{ width: `${(rival.hp / FOES[rival.kind].hp) * 100}%` }} /></i></div>}
     {!mirror && here.length > 1 && <nav className="ws-rack" aria-label="ゴーレムを選ぶ">{here.map((item) => { const inside = heartOf(shop, item); return <button key={item.id} type="button" aria-pressed={item.id === shop.bench} data-awake={item.awake || undefined} disabled={busy} style={tint(inside ? ELEMENT_COLOR[inside.element] : '#8d7a5c')} aria-label={`${golemName(item, inside)}を台に載せる`} onClick={() => { if (item.id === shopRef.current.bench) return; sound.tap(); setReading(false); commit(toBench(shopRef.current, item.id)); }}>{inside ? ELEMENT_NAME[inside.element] : '・'}</button>; })}</nav>}
 
     <div className="ws-bench" ref={benchRef}>

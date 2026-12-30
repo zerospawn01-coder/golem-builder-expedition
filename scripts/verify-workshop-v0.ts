@@ -1,8 +1,9 @@
-/** WORKSHOP_V0: no heart is simply best, none is worthless, nothing appears from thin air, and the expedition tells them apart. */
+/** WORKSHOP_V0: no heart is simply best, none is worthless, nothing appears from thin air, and the expedition and its fights tell them apart. */
 import assert from 'node:assert/strict';
 import { calculateGolemStats } from '../src/data/gameData';
 import { BODIES, ELEMENTS, RUNES, forgeHeart, looksOf, madeOf, oddsOf, statsFor, type Flaw, type Heart, type Mat, type Trait } from '../src/experiments/workshop-v0/model';
 import { BODY_COST, HEART_BACK, HEART_COST, MAX_GOLEMS, MAX_HEARTS, SHOP_KEY, awaken, breakUp, createShop, forge, freeBody, heartOf, holderOf, loadShop, mount, onBench, progress, saveShop, send, setBody, setRune, sleep, startNext, takeApart, toBench, type Shop, type TripReport } from '../src/experiments/workshop-v0/shop';
+import { FOES, blowOf, createWorld, dispatch, dodgeOf, guardOf, advance, wakeFoes, type FoeKind, type SimEvent } from '../src/experiments/live-expedition-v0/sim';
 import type { RuneType } from '../src/types';
 
 let state = 3; const random = () => { state = (state * 16807) % 2147483647; return state / 2147483647; }; const any = <T,>(list: readonly T[]) => list[Math.floor(random() * list.length)];
@@ -49,12 +50,23 @@ const run = (h: Heart, body: Mat, rune: RuneType, layer: 1 | 2 | 3, keep: number
 const rate = (list: TripReport[]) => list.reduce((sum, r) => sum + (r.lost ? 0 : r.cargo.length), 0) / list.reduce((sum, r) => sum + r.time!, 0); const lost = (list: TripReport[]) => list.filter((r) => r.lost).length;
 const burst = heart(80, 30, 'surge', 'overheat'); const long = heart(50, 78, 'steady', 'dull');
 const near = [run(burst, 'wood', 'regen', 1, 40), run(long, 'wood', 'regen', 1, 40)]; assert.ok(rate(near[0]) > rate(near[1]) * 1.2, `close by, the fierce heart brings more home (${rate(near[0]).toFixed(2)} / ${rate(near[1]).toFixed(2)})`);
-const bestOf = (h: Heart) => Math.max(...(['speed', 'regen'] as RuneType[]).flatMap((rune) => [40, 55].map((keep) => run(h, 'wood', rune, 3, keep).reduce((sum, r) => sum + (r.lost ? 0 : r.cargo.length), 0) / 12))); const deep = [bestOf(burst), bestOf(long)];
+const bestOf = (h: Heart) => Math.max(...(['speed', 'regen'] as RuneType[]).flatMap((rune) => [30, 45, 60].map((keep) => run(h, 'wood', rune, 3, keep).reduce((sum, r) => sum + (r.lost ? 0 : r.cargo.length), 0) / 12))); const deep = [bestOf(burst), bestOf(long)];
 assert.ok(deep[1] >= deep[0] * 1.5, `deep down, whatever body carries it, the calm heart brings more home (${deep[0].toFixed(1)} / ${deep[1].toFixed(1)})`);
 const far = [run(burst, 'wood', 'regen', 3, 55), run(long, 'wood', 'regen', 3, 55)]; assert.ok(lost(far[0]) >= lost(far[1]) + 6, `and the one that returns (lost ${lost(far[0])} / ${lost(far[1])} of 12)`);
 assert.ok(far[0].some((r) => (r.toll.heat ?? 0) > 3), 'overheating is named in the report');
 for (const trait of ['surge', 'steady', 'mender', 'light'] as Trait[]) for (const flaw of ['overheat', 'dull', 'drag', 'brittle'] as Flaw[]) assert.equal(lost(run(heart(50, 50, trait, flaw), 'wood', 'speed', 1, 40, 6)), 0, `every heart has work it can do (${trait}, ${flaw})`);
 assert.notDeepEqual(madeOf('stone', 'attack', burst), madeOf('stone', 'attack', long));
+
+// --- Keepers: fought without the player, by the canonical rule of strength, armour and quickness.
+const steady = heart(55, 60, 'light', 'drag'); const met = (list: TripReport[], kind: FoeKind) => list.map((r) => r.foes!.find((foe) => foe.kind === kind));
+for (const [layer, kinds] of [[1, ['beast']], [2, ['beast', 'troll']], [3, ['beast', 'troll', 'statue']]] as Array<[1 | 2 | 3, FoeKind[]]>) assert.ok(run(steady, 'wood', 'attack', layer, 20).every((r) => r.foes!.every((foe) => kinds.includes(foe.kind)) && r.foes!.some((foe) => foe.kind === kinds[0])), `layer ${layer} is kept by ${kinds.join(', ')}`);
+const total2 = (list: TripReport[], pick: (foe: { blows: number; hits: number }) => number) => list.flatMap((r) => r.foes!).reduce((sum, foe) => sum + pick(foe), 0) / list.length;
+assert.ok(total2(run(steady, 'iron', 'attack', 1, 20), (f) => f.blows) < total2(run(steady, 'wood', 'speed', 1, 20), (f) => f.blows), 'strength ends a fight sooner');
+const base = statsFor('wood', 'speed', steady); assert.ok(blowOf({ ...base, power: 12 }) > blowOf({ ...base, power: 4 }) && guardOf({ ...base, armor: 12 }) < guardOf({ ...base, armor: 2 }) && dodgeOf({ ...base, mobility: 10 }) > dodgeOf({ ...base, mobility: 2 }));
+assert.ok(total2(run(burst, 'wood', 'attack', 1, 20), (f) => f.blows) * 2 < total2(run(long, 'wood', 'attack', 1, 20), (f) => f.blows), 'a fierce heart wins short fights');
+const shy = run(steady, 'clay', 'speed', 2, 80); assert.ok(met(shy, 'troll').some((foe) => foe && foe.hp > 0) && shy.every((r) => !r.lost), 'a golem ordered to be careful leaves a fight alive');
+assert.ok(run(steady, 'stone', 'attack', 3, 20).every((r) => r.foes!.every((foe) => foe.hp >= 0 && foe.hp <= FOES[foe.kind].hp))); assert.deepEqual(run(long, 'stone', 'defense', 2, 30), run(long, 'stone', 'defense', 2, 30), 'the same departure always ends the same way');
+const seen: SimEvent[] = []; let quiet = dispatch(createWorld(5), 'g1'); quiet = advance(quiet, 60 * 200, (event) => seen.push(event)); assert.ok(!quiet.foes && !seen.some((event) => event.kind === 'blow') && !('foes' in quiet.report!), 'LIVE_EXPEDITION_V0 has no keepers'); assert.equal(wakeFoes().length, 3);
 
 // --- Setting out and coming back.
 let trip = createShop(); assert.equal(send(trip, 1), trip, 'a sleeping golem stays'); trip = forge(trip, 'fire', 7); const first = trip.hearts[0]; trip = awaken(setBody(mount(trip, first.id), 'wood')); trip = send({ ...trip, orders: { layer: 1, keep: 40 } }, 5); assert.ok(trip.away && trip.bench !== trip.away.id, 'the bench is free for the next one');

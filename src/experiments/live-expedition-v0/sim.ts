@@ -39,11 +39,24 @@ export const VEINS: ReadonlyArray<{ id: string; x: number; layer: Layer; ore: Or
   { id: 'c2', x: 80, layer: 3, ore: 'crystal', units: 1 },
   { id: 'c3', x: 92, layer: 3, ore: 'crystal', units: 5 },
 ];
+/** Keepers of the three layers, taken from the hazards of the canonical regions. Only met in worlds that have `foes`. */
+export type FoeKind = 'beast' | 'troll' | 'statue';
+export interface Foe { kind: FoeKind; x: number; hp: number; /** Times it was struck, and times it struck back. */ blows: number; hits: number }
+export const FOES: Record<FoeKind, { name: string; x: number; hp: number; might: number; every: number }> = {
+  beast: { name: '牙獣', x: 7.5, hp: 56, might: 3, every: 1.2 },
+  troll: { name: '洞窟トロール', x: 34.5, hp: 76, might: 3.6, every: 1.7 },
+  statue: { name: '古代守護像', x: 68, hp: 104, might: 4.2, every: 1.9 },
+};
+/** How far apart the two stand, and how long one swing of the golem takes. */
+export const REACH = 2.1;
+export const SWING = 0.8;
+export const wakeFoes = (): Foe[] => (Object.keys(FOES) as FoeKind[]).map((kind) => ({ kind, x: FOES[kind].x, hp: FOES[kind].hp, blows: 0, hits: 0 }));
+
 const BODY_MASS: Record<BodyType, number> = { wood: 1, clay: 2, stone: 3, iron: 3.4 };
 
 export interface Orders { layer: Layer; load: 0.5 | 0.75 | 1; keep: number }
 export type ReturnReason = 'LOAD' | 'WORN' | 'EMPTY' | 'RECALL';
-export type Mode = 'walk' | 'dig' | 'break' | 'kneel' | 'fallen';
+export type Mode = 'walk' | 'dig' | 'break' | 'kneel' | 'fallen' | 'fight';
 
 export interface Trip {
   x: number;
@@ -61,7 +74,9 @@ export interface Trip {
   recalled?: boolean;
   rockTimer: number;
   rock?: { x: number; t: number };
-  toll: { kneel: number; kneelHits: number; rock: number; rockHits: number; wear: number; heat?: number };
+  toll: { kneel: number; kneelHits: number; rock: number; rockHits: number; wear: number; heat?: number; foe?: number };
+  /** Seconds until the foe strikes. */
+  threat?: number;
   /** Seconds spent breaking through the rubble. */
   breaking?: number;
 }
@@ -101,6 +116,8 @@ export interface Report {
   toll: Trip['toll'];
   time?: number;
   breaking?: number;
+  /** The foes it met, as it left them. */
+  foes?: Foe[];
 }
 
 export interface World {
@@ -111,6 +128,7 @@ export interface World {
   stock: Record<Ore, number>;
   rubble: number;
   wrecks: Wreck[];
+  foes?: Foe[];
   seals: number;
   report?: Report;
   trips: number;
@@ -119,6 +137,7 @@ export interface World {
 /** Things the picture reacts to. Not part of the save. */
 export type SimEvent =
   | { kind: 'kneel' | 'rockHit' | 'rockMiss' | 'strike' | 'crash' | 'open' | 'fallen'; x: number; amount?: number }
+  | { kind: 'blow' | 'foeHit' | 'foeMiss' | 'foeDown'; x: number; foe: FoeKind; amount?: number }
   | { kind: 'ore'; x: number; ore: Ore }
   | { kind: 'turn'; x: number; reason: ReturnReason }
   | { kind: 'home'; x: number }
@@ -149,6 +168,10 @@ export const digWear = (stats: GolemStats, layer: Layer) => [1.2, 3.2, 6.5][laye
 export const burdenOf = (body: BodyType, cargoWeight: number) => BODY_MASS[body] + cargoWeight * 0.25;
 const burden = (golem: LiveGolem, cargoWeight: number) => burdenOf(golem.body, cargoWeight) * (1 - (golem.made?.lift ?? 0));
 const surgeOf = (golem: LiveGolem, trip: Trip) => (golem.made?.surge && trip.time < golem.made.surge.seconds ? golem.made.surge.by : 1);
+/** Strength decides what a blow does, armour what gets through, quickness how often it is slipped. */
+export const blowOf = (stats: GolemStats) => 3 + stats.power;
+export const guardOf = (stats: GolemStats) => Math.max(0.3, 1.35 - 0.08 * stats.armor);
+export const dodgeOf = (stats: GolemStats) => Math.min(0.6, 0.045 * stats.mobility);
 export const frameAvailable = (world: World, body: BodyType) => body === 'clay' || world.stock[body] >= FRAME_COST;
 
 function random(world: World) {
@@ -265,6 +288,7 @@ function tickTrip(world: World, golem: LiveGolem, trip: Trip, emit: (event: SimE
     }
   } else trip.strain = Math.max(0, trip.strain - 0.3 * STEP);
 
+  if (trip.mode === 'fight') { tickFight(world, golem, trip, stats, emit); return; }
   if (trip.mode === 'dig') { tickDig(world, golem, trip, stats, emit); return; }
 
   if (trip.mode === 'break') {
@@ -285,6 +309,8 @@ function tickTrip(world: World, golem: LiveGolem, trip: Trip, emit: (event: SimE
   const next = trip.x + trip.dir * speedOf(stats, golem.fn, weight / capacity, gravity) * (1 - (golem.made?.drag ?? 0) * (weight / capacity)) * STEP;
   if (trip.dir === 1) {
     if (world.rubble > 0 && next >= RUBBLE_X - 1.6 && trip.x < RUBBLE_X) { trip.work = 0; setMode(trip, 'break'); return; }
+    const foe = world.foes?.find((item) => item.hp > 0 && trip.x < item.x && next >= item.x - REACH);
+    if (foe) { trip.x = Math.max(trip.x, foe.x - REACH); trip.work = 0; trip.threat = FOES[foe.kind].every; setMode(trip, 'fight'); return; }
     const stop = nextStop(world, golem, trip, capacity);
     if (!stop) { trip.x = next; turnBack(trip, 'EMPTY', emit); return; }
     if (next >= stop.x) { trip.x = stop.x; trip.digging = stop.id; trip.work = 0; setMode(trip, 'dig'); return; }
@@ -330,6 +356,28 @@ function tickDig(world: World, golem: LiveGolem, trip: Trip, stats: GolemStats, 
   if (weightOf(trip.cargo) >= capacityOf(stats) * golem.orders.load) turnBack(trip, 'LOAD', emit);
 }
 
+/** Blow for blow until one gives way. Turning back mid-fight is allowed: a keeper does not leave its ground. */
+function tickFight(world: World, golem: LiveGolem, trip: Trip, stats: GolemStats, emit: (event: SimEvent) => void) {
+  const foe = world.foes?.find((item) => item.hp > 0 && item.x > trip.x);
+  if (!foe) { setMode(trip, 'walk'); return; }
+  const { might, every } = FOES[foe.kind]; const swing = () => 0.9 + 0.25 * random(world);
+  trip.work += STEP;
+  if (trip.work >= SWING) {
+    trip.work = 0;
+    const amount = blowOf(stats) * (golem.made?.burst ?? 1) * surgeOf(golem, trip) * swing();
+    foe.hp = Math.max(0, foe.hp - amount); foe.blows += 1;
+    emit({ kind: 'blow', x: foe.x, foe: foe.kind, amount });
+    if (foe.hp === 0) { trip.threat = undefined; emit({ kind: 'foeDown', x: foe.x, foe: foe.kind }); setMode(trip, 'walk'); return; }
+  }
+  trip.threat = (trip.threat ?? every) - STEP;
+  if (trip.threat > 0) return;
+  trip.threat = every;
+  if (random(world) < dodgeOf(stats)) { emit({ kind: 'foeMiss', x: trip.x, foe: foe.kind }); return; }
+  const damage = might * guardOf(stats) * (golem.made ? golem.made.shock * golem.made.poise : 1) * swing();
+  golem.fn -= damage; foe.hits += 1; trip.toll.foe = (trip.toll.foe ?? 0) + damage;
+  emit({ kind: 'foeHit', x: trip.x, foe: foe.kind, amount: damage });
+}
+
 function tickRock(world: World, golem: LiveGolem, trip: Trip, stats: GolemStats, emit: (event: SimEvent) => void) {
   if (trip.rock) {
     trip.rock.t -= STEP;
@@ -355,19 +403,19 @@ function tickRock(world: World, golem: LiveGolem, trip: Trip, stats: GolemStats,
   trip.rock = { x: trip.x + ahead + (random(world) * 2 - 1) * 1.8, t: 1.1 };
 }
 
-function finishReport(golem: LiveGolem, trip: Trip, lost: boolean): Report {
-  return { golemId: golem.id, body: golem.body, lost, reason: trip.reason, x: trip.x, fn: Math.max(0, golem.fn), cargo: [...trip.cargo], toll: { ...trip.toll }, ...(golem.made ? { time: trip.time, breaking: trip.breaking } : {}) };
+function finishReport(world: World, golem: LiveGolem, trip: Trip, lost: boolean): Report {
+  return { golemId: golem.id, body: golem.body, lost, reason: trip.reason, x: trip.x, fn: Math.max(0, golem.fn), cargo: [...trip.cargo], toll: { ...trip.toll }, ...(golem.made ? { time: trip.time, breaking: trip.breaking } : {}), ...(world.foes ? { foes: world.foes.filter((foe) => foe.blows || foe.hits) } : {}) };
 }
 
 function collapse(world: World, golem: LiveGolem, trip: Trip, emit: (event: SimEvent) => void) {
   emit({ kind: 'fallen', x: trip.x });
-  world.report = finishReport(golem, trip, true);
+  world.report = finishReport(world, golem, trip, true);
   world.wrecks = [...world.wrecks, { id: `wreck-${golem.id}`, x: trip.x, body: golem.body, core: golem.core, rune: golem.rune, cargo: [...trip.cargo] }].slice(-4);
   world.golems = world.golems.filter((item) => item.id !== golem.id);
 }
 
 function arrive(world: World, golem: LiveGolem, trip: Trip, emit: (event: SimEvent) => void) {
-  world.report = finishReport(golem, trip, false);
+  world.report = finishReport(world, golem, trip, false);
   for (const ore of trip.cargo) world.stock[ore] += 1;
   world.seals = Math.min(SEALS, world.seals + trip.cargo.filter((ore) => ore === 'crystal').length);
   delete golem.trip;

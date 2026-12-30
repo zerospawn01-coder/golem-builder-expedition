@@ -1,5 +1,6 @@
 /** What each place looks like. Only the surroundings: everything that moves or matters is in trail.ts. */
 import * as THREE from 'three';
+import { sectionMark } from './foes';
 import { halo, hewn, parts, rand, surfaceOf } from './golem3d';
 import type { PlaceId, Site } from './places';
 import { FIGURE } from './sigil';
@@ -13,6 +14,7 @@ export const AIR: Record<PlaceId, Air> = {
   region_sky: { sky: '#2b4468', mist: '#4b6a92', floor: '#b0a996', light: 1.7, warm: '#fff3dc', back: '#ffd2a0', key: 135, glow: '#9ff5e0' },
   region_sea: { sky: '#052430', mist: '#07303e', floor: '#7f9a92', light: 1.9, warm: '#d8fff6', back: '#4fd0ff', key: 150, glow: '#3f9dff' },
   region_marsh: { sky: '#10150c', mist: '#232a14', floor: '#65633a', light: 1.7, warm: '#f4f0c4', back: '#c8e06a', key: 140, glow: '#b8d83a' },
+  region_foundry: { sky: '#0a0c0e', mist: '#161b1f', floor: '#8b8174', light: 1.75, warm: '#ffe9cc', back: '#a8c4d0', key: 165, glow: '#ffb35a' },
   region_ruins: { sky: '#0d1420', mist: '#152031', floor: '#8593a6', light: 1.9, warm: '#ffe8cc', back: '#8fc0ff', key: 150, glow: '#5aa8ff' },
 };
 const tiled = (t: THREE.Texture, x: number, y: number) => { const c = t.clone(); c.repeat.set(x, y); c.needsUpdate = true; return c; };
@@ -30,6 +32,8 @@ export function dress(scene: THREE.Scene, site: Site): { block: THREE.Material; 
     // Cut terraces under a dusty sky, with the cranes nobody works any more.
     const block = rough('#b7a68a'); for (const [z, y, n, w] of [[-3.6, 0.75, 30, 3.7], [-5.6, 2.3, 26, 4.3], [-7.8, 4, 24, 4.7]] as const) many(hewn({ w, h: 1.75, d: 2, seed: 400 + n }, 'stone', 7), block, n, (i) => { put.position.set(-8 + i * (w * 1.02) + rand(i + n) * 0.3, y + (rand(i * 3 + n) - 0.5) * 0.5, z + rand(i * 7 + n) * 0.7); put.rotation.y = rand(i * 5) > 0.5 ? Math.PI : 0; });
     many(new THREE.CylinderGeometry(0.1, 0.13, 6.4, 7), timber, 12, (i) => { put.position.set(4 + Math.floor(i / 2) * 18 + (i % 2) * 1.5, 3, -2.4); put.rotation.z = i % 2 ? 0.12 : -0.12; }); many(new THREE.CylinderGeometry(0.08, 0.09, 4.4, 7), timber, 6, (i) => { put.position.set(5.6 + i * 18, 5.9, -1.7); put.rotation.set(0.9, 0, 0.5); }); many(new THREE.CylinderGeometry(0.018, 0.018, 3, 4), dark, 6, (i) => put.position.set(4.8 + i * 18, 5, -0.8));
+    // One wall is cut too evenly for any pick: the same stroke, over and over.
+    const face = new THREE.Mesh(new THREE.BoxGeometry(3.3, 2.9, 0.5), new THREE.MeshStandardMaterial({ map: stone.map, bumpMap: stone.bumpMap, bumpScale: 2, roughness: 0.9, color: '#d6c6a8' })); face.position.set(9.6, 1.45, -2.1); face.receiveShadow = face.castShadow = true; scene.add(face); const cut = new THREE.MeshStandardMaterial({ color: '#4d4030', roughness: 1 }); for (let i = 0; i < 9; i += 1) { const groove = new THREE.Mesh(new THREE.TorusGeometry(2.5, 0.035, 5, 26, 1.02), cut); groove.scale.z = 0.6; groove.position.set(8.0 + i * 0.3, -0.62, -1.85); groove.rotation.z = 0.5; scene.add(groove); }
     pebbles(block, 130); return { block, pulse };
   }
   if (site.id === 'region_forest') {
@@ -79,6 +83,22 @@ export function dress(scene: THREE.Scene, site: Site): { block: THREE.Material; 
     many(new THREE.CircleGeometry(1, 20), water, 50, (i) => { put.position.set(-6 + i * 2.2 + rand(i), 0.012 + i * 0.0002, i % 2 ? -1.9 - rand(i) : 1.9 + rand(i) * 1.6); put.rotation.x = -Math.PI / 2; put.scale.set(1 + rand(i * 3) * 1.3, 0.4 + rand(i * 5) * 0.5, 1); }); many(new THREE.ConeGeometry(0.025, 1.3, 4), reed, 260, (i) => { const k = Math.floor(i / 6); put.position.set(-6 + k * 2.5 + rand(i) * 0.9, 0.5, k % 3 ? -1.6 - rand(i * 3) * 0.7 : 1.9 + rand(i * 3) * 0.5); put.rotation.z = (rand(i * 7) - 0.5) * 0.5; });
     many(new THREE.SphereGeometry(0.2, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2), cap, 70, (i) => { put.position.set(-6 + i * 1.6 + rand(i), 0.2 + rand(i * 3) * 0.25, i % 4 ? -1.7 - rand(i * 5) * 0.8 : 1.8 + rand(i) * 0.4); put.scale.setScalar(0.5 + rand(i * 7)); }); for (let i = 0; i < 26; i += 1) { const breath = halo('#a8d02a', 3 + rand(i) * 2); breath.position.set(-4 + i * 4.2, 0.5 + rand(i * 3) * 0.8, -1.8); breath.material.opacity = 0.09; scene.add(breath); }
     pebbles(block, 50); return { block, pulse };
+  }
+  if (site.id === 'region_foundry') {
+    // One body, made over and over, rank behind rank, and not one of them ever given a heart.
+    const block = rough('#7d7a78'); const iron = surfaceOf('iron'); const steel = new THREE.MeshStandardMaterial({ map: iron.map, bumpMap: iron.bumpMap, bumpScale: 2, roughness: 0.62, metalness: 0.35, color: '#8f8a86' }); const clay = surfaceOf('clay'); const cast = new THREE.MeshStandardMaterial({ map: clay.map, bumpMap: clay.bumpMap, bumpScale: 3, roughness: 0.95, vertexColors: true, color: '#a58f7c' }); const { brass } = parts();
+    many(hewn({ w: 4.5, h: 4, d: 1.2, seed: 451 }, 'stone', 7), block, 64, (i) => put.position.set(-10 + Math.floor(i / 2) * 3.7, 1.5 + (i % 2) * 3.2, -7.2)); many(new THREE.BoxGeometry(0.42, 6.6, 0.42), steel, 20, (i) => put.position.set(-6 + i * 5.6, 3.2, -2.25)); many(new THREE.BoxGeometry(5.7, 0.34, 0.5), steel, 20, (i) => put.position.set(-3.2 + i * 5.6, 5.5, -2.25)); many(new THREE.BoxGeometry(0.3, 0.3, 6), steel, 20, (i) => put.position.set(-6 + i * 5.6, 5.9, -2));
+    const rank = 78; const stand = (i: number): [number, number, number] => { const row = i % 2; const k = Math.floor(i / 2); return [-7 + k * 2.8 + row * 1.4, row ? 0.32 : 0.12, row ? -5.2 : -3.3]; }; const left = (i: number, part: number, odds: number) => rand(i * 5 + part * 31) > odds;
+    const limbs = (w: number, h: number, dep: number, at: [number, number, number], part: number, odds: number, seed: number, taper = 1) => many(hewn({ w, h, d: dep, seed, bottom: taper }, 'clay', 6), cast, rank, (i) => { const [x, y, z] = stand(i); put.position.set(x + at[0], y + at[1], z + at[2]); if (!left(i, part, odds)) put.scale.setScalar(0.0001); });
+    limbs(0.96, 0.92, 0.6, [0, 1.42, 0], 0, 0, 452, 0.78); limbs(0.42, 0.42, 0.42, [0, 2.12, 0.02], 1, 0.22, 453); for (const s of [-1, 1]) { limbs(0.32, 1.12, 0.36, [s * 0.68, 1.26, 0], 2 + s, 0.16, 455 + s, 0.86); limbs(0.36, 0.94, 0.4, [s * 0.25, 0.5, 0], 6, 0, 458 + s); }
+    many(new THREE.CircleGeometry(0.15, 18), new THREE.MeshBasicMaterial({ color: '#040302' }), rank, (i) => { const [x, y, z] = stand(i); put.position.set(x, y + 1.5, z + 0.345); }); many(new THREE.TorusGeometry(0.165, 0.028, 6, 20), brass, rank, (i) => { const [x, y, z] = stand(i); put.position.set(x, y + 1.5, z + 0.35); });
+    many(new THREE.BoxGeometry(1.5, 0.24, 1.2), steel, rank, (i) => { const [x, y, z] = stand(i); put.position.set(x, y - 0.1, z); }); many(new THREE.CylinderGeometry(0.02, 0.02, 3, 4), dark, 40, (i) => put.position.set(-5 + i * 2.75, 4.4, -2.9 - (i % 2)));
+    // Its own kind of engine, broken where it stood.
+    for (const [x, z] of [[4.9, -1.75], [33, -1.8], [56, -1.8], [88, -1.8]]) { const heap = new THREE.Group(); const part = (geometry: THREE.BufferGeometry, material: THREE.Material, at: [number, number, number], turn: [number, number, number]) => { const m = new THREE.Mesh(geometry, material); m.position.set(...at); m.rotation.set(...turn); m.castShadow = m.receiveShadow = true; heap.add(m); }; part(hewn({ w: 1.25, h: 0.95, d: 1.05, seed: 461, top: 0.86 }, 'iron', 7), steel, [0, 0.5, 0], [0.2, 0.5, 0.28]); part(new THREE.CircleGeometry(0.2, 20), new THREE.MeshBasicMaterial({ color: '#040302' }), [0.32, 0.55, 0.55], [0.2, 0.5, 0.28]); part(new THREE.TorusGeometry(0.22, 0.045, 8, 24), brass, [0.32, 0.55, 0.56], [0.2, 0.5, 0.28]); part(hewn({ w: 0.5, h: 0.4, d: 0.8, seed: 462 }, 'iron', 6), steel, [-1.05, 0.22, 0.3], [0, 0.8, 0.2]); part(new THREE.ConeGeometry(0.26, 1, 9), dark, [1.15, 0.24, 0.5], [0.3, 0.2, -1.4]); part(new THREE.CylinderGeometry(0.28, 0.28, 0.14, 14), brass, [0.72, 0.28, 0.42], [0.3, 0.2, -1.4]); heap.position.set(x, 0, z); scene.add(heap); }
+    // The number of the section, stamped wherever there was room for it.
+    const seven = sectionMark(); for (let i = 0; i < 10; i += 1) { const material = new THREE.MeshBasicMaterial({ map: seven, color: '#e0b070', transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }); const plate = new THREE.Mesh(new THREE.PlaneGeometry(0.8, 0.8), material); plate.position.set(-0.4 + i * 11.2, 4.3, -2); pulse.push(material); scene.add(plate); }
+    for (let i = 0; i < 10; i += 1) { const ember = halo('#ff9a4a', 3.2); ember.position.set(2 + i * 11.2, 0.7, -6); ember.material.opacity = 0.22; scene.add(ember); }
+    pebbles(block, 80); return { block, pulse };
   }
   const block = rough('#73829a'); const every = 4.6; const n = 26;
   many(hewn({ w: 1.05, h: 2.1, d: 1, seed: 301 }, 'stone', 7), block, n * 3, (i) => { const k = Math.floor(i / 3); const up = i % 3; const broken = rand(k + 4) > 0.74 && up === 2; put.position.set(-6 + k * every + rand(k) * 0.9, broken ? 0.4 : 1.03 + up * 2.05, broken ? -1.9 : -3.3); put.rotation.set(0, Math.floor(rand(i) * 4) * 1.57, broken ? 1.4 : 0); });

@@ -6,13 +6,17 @@
  * decided what they hold: cores and runes rather than body material, one place for each body.
  * What is added here is only where things lie along the way. Every place has the same three layers, and the first is
  * always safe. A place that asks for a trait appears once a golem with that trait has been made.
+ *
+ * These eight are the first chapter. What lies behind the seal opens the second: it asks for no trait,
+ * so that any golem the player is fond of can go.
  */
 import { EXPEDITION_REGIONS } from '../../data/gameData';
 import type { CoreType, ExpeditionRegion, RuneType, TraitType } from '../../types';
 import type { FoeKind, Layer, Ore, Place } from '../live-expedition-v0/sim';
 
-export type PlaceId = 'region_quarry' | 'region_forest' | 'region_mine' | 'region_volcano' | 'region_sky' | 'region_sea' | 'region_marsh' | 'region_ruins';
-export const PLACES: PlaceId[] = ['region_quarry', 'region_forest', 'region_mine', 'region_volcano', 'region_sky', 'region_sea', 'region_marsh', 'region_ruins'];
+export type PlaceId = 'region_quarry' | 'region_forest' | 'region_mine' | 'region_volcano' | 'region_sky' | 'region_sea' | 'region_marsh' | 'region_ruins' | 'region_foundry';
+export const CHAPTER_ONE: PlaceId[] = ['region_quarry', 'region_forest', 'region_mine', 'region_volcano', 'region_sky', 'region_sea', 'region_marsh', 'region_ruins'];
+export const PLACES: PlaceId[] = [...CHAPTER_ONE, 'region_foundry'];
 
 export interface Site extends Place {
   id: PlaceId; name: string; key?: TraitType;
@@ -22,6 +26,9 @@ export interface Site extends Place {
   cores: Partial<Record<CoreType, number>>; runes: Partial<Record<RuneType, number>>;
   dangers: Record<Layer, string[]>;
   /** What falls in other places bursts out of the ground here. */ molten?: boolean;
+  /** Behind the seal: it only appears once the seal is broken. */ sealed?: boolean;
+  /** What comes down on a golem here, if not rock. */ falls?: string;
+  /** Things to come upon, each found once, by a golem sent to that layer. */ relics?: ReadonlyArray<{ id: string; x: number; layer: Layer }>;
 }
 
 const RARE: Record<string, number> = { common: 1, uncommon: 1, rare: 0.35 };
@@ -37,12 +44,12 @@ const named = (id: Named, name: string, key: TraitType, recipe: string, core: Co
 });
 const veins = (list: Array<[number, Ore, number]>): Place['veins'] => list.map(([x, ore, units]) => ({ id: `${ore[0]}${x}`, x, ore, units, layer: x < 34 ? 1 : x < 66 ? 2 : 3 }));
 
-export const SITES: Record<PlaceId, Site> = {
-  // The first proving ground: crumbling faces, nothing that fights. A little clay lies first, so that even a small pack brings some home.
+export const SITES = {
+  // The first proving ground: crumbling faces, and far in an engine that will not stop digging. A little clay lies first, so that even a small pack brings some home.
   region_quarry: site('region_quarry', {
     veins: veins([[11, 'clay', 2], [19, 'stone', 8], [27, 'clay', 3], [44, 'clay', 2], [52, 'stone', 9], [60, 'clay', 4], [74, 'clay', 3], [79, 'stone', 9], [93, 'clay', 5]]),
-    fields: [], rocks: [{ from: 40, to: 63, every: 6.5 }, { from: 69, to: 98, every: 3.4 }], foes: [],
-    dangers: { 1: [], 2: ['落石'], 3: ['激しい落石'] },
+    fields: [], rocks: [{ from: 40, to: 63, every: 6.5 }, { from: 74, to: 98, every: 3.9 }], foes: [{ kind: 'engine', x: 72.6 }], relics: [{ id: 'marks', x: 8, layer: 1 }, { id: 'hum', x: 37.5, layer: 2 }, { id: 'engine', x: 70.2, layer: 3 }],
+    dangers: { 1: [], 2: ['落石'], 3: ['採掘用魔導機', '落石'] },
   }),
   // Roots catch slow feet, and tusked beasts hold their ground.
   region_forest: site('region_forest', {
@@ -66,6 +73,14 @@ export const SITES: Record<PlaceId, Site> = {
   region_sky: named('region_sky', '天空の浮遊遺跡', 'flight', '霊木＋風の心臓、または 霊木＋速度ルーン', 'wind', 'speed', { hazes: [{ from: 40, to: 58, rate: 1.6, kind: 'gust' }, { from: 69, to: 98, rate: 2.9, kind: 'gust' }], dangers: { 1: [], 2: ['突風'], 3: ['激しい突風'] } }),
   region_sea: named('region_sea', '水没海洞', 'water_action', '粘土＋水の心臓、または 粘土＋地の心臓', 'water', 'regen', { hazes: [{ from: 40, to: 63, rate: 0.9, kind: 'deep' }, { from: 68, to: 98, rate: 1.95, kind: 'deep' }], dangers: { 1: [], 2: ['水圧'], 3: ['深い水圧'] } }),
   region_marsh: named('region_marsh', '毒霧湿原', 'poison_proof', '鉄＋地の心臓、または 鉄＋防御ルーン', 'earth', 'defense', { hazes: [{ from: 40, to: 60, rate: 0.9, kind: 'fume' }, { from: 68, to: 98, rate: 1.7, kind: 'fume' }], dangers: { 1: [], 2: ['毒霧'], 3: ['濃い毒霧'] } }),
+} as Record<PlaceId, Site>;
+// The second chapter begins here: the works where golems were once made. The hammers never stopped.
+SITES.region_foundry = {
+  id: 'region_foundry', name: '忘れられた製造施設', sealed: true, falls: '落ちる槌', ores: ['clay', 'iron'], cores: {}, runes: { attack: 0.4, defense: 0.4, speed: 0.4, regen: 0.4 },
+  veins: veins([[12, 'clay', 2], [19, 'iron', 6], [27, 'clay', 4], [45, 'clay', 2], [52, 'iron', 8], [60, 'clay', 6], [77, 'clay', 3], [83, 'iron', 7], [94, 'iron', 10]]),
+  fields: [], rocks: [{ from: 41, to: 63, every: 4.6 }, { from: 76, to: 98, every: 3.8 }], foes: [{ kind: 'engine', x: 72.6 }],
+  relics: [{ id: 'wreck', x: 4, layer: 1 }, { id: 'make', x: 8, layer: 1 }, { id: 'draft', x: 37.5, layer: 2 }, { id: 'log', x: 74.6, layer: 3 }],
+  dangers: { 1: [], 2: ['落ちる槌'], 3: ['採掘用魔導機', '落ちる槌'] },
 };
 SITES.region_mine.recipe = '霊木＋火の心臓、または 地の心臓＋再生ルーン';
 SITES.region_ruins.recipe = '水の心臓＋攻撃ルーン';

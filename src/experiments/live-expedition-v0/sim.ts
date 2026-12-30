@@ -56,12 +56,13 @@ export type HazeKind = 'gust' | 'deep' | 'fume';
 export const RUIN: Place = { veins: VEINS, fields: FIELDS, rocks: ROCKFALLS, rubble: RUBBLE_X };
 
 /** Keepers taken from the hazards of the canonical regions. Only met in worlds that have `foes`. */
-export type FoeKind = 'beast' | 'troll' | 'statue';
+export type FoeKind = 'beast' | 'troll' | 'statue' | 'engine';
 export interface Foe { kind: FoeKind; x: number; hp: number; /** Times it was struck, and times it struck back. */ blows: number; hits: number }
 export const FOES: Record<FoeKind, { name: string; hp: number; might: number; every: number }> = {
   beast: { name: '牙獣', hp: 56, might: 3, every: 1.2 },
   troll: { name: '洞窟トロール', hp: 76, might: 3.6, every: 1.7 },
   statue: { name: '古代守護像', hp: 104, might: 4.2, every: 1.9 },
+  engine: { name: '採掘用魔導機', hp: 112, might: 7, every: 2.4 },
 };
 /** How far apart the two stand, and how long one swing of the golem takes. */
 export const REACH = 2.1;
@@ -92,6 +93,7 @@ export interface Trip {
   toll: { kneel: number; kneelHits: number; rock: number; rockHits: number; wear: number; heat?: number; foe?: number; snag?: number; ember?: number } & Partial<Record<HazeKind, number>>;
   /** Hearts picked up from golems that never came back. */
   hearts?: string[];
+  /** What it came upon and can tell of. */ relics?: string[];
   /** Seconds until the foe strikes. */
   threat?: number;
   /** Seconds spent breaking through the rubble. */
@@ -141,6 +143,7 @@ export interface Report {
   breaking?: number;
   /** Hearts it brought home, or that now lie with it. */
   hearts?: string[];
+  /** Relics it brought home. */ relics?: string[];
   /** The foes it met, as it left them. */
   foes?: Foe[];
 }
@@ -154,6 +157,7 @@ export interface World {
   rubble: number;
   wrecks: Wreck[];
   foes?: Foe[];
+  /** Things to come upon, each only once. A golem stops for them before it digs. */ relics?: Array<{ id: string; x: number }>;
   seals: number;
   report?: Report;
   trips: number;
@@ -165,7 +169,7 @@ export type SimEvent =
   | { kind: 'blow' | 'foeHit' | 'foeMiss' | 'foeDown'; x: number; foe: FoeKind; amount?: number }
   | { kind: 'ore'; x: number; ore: Ore }
   | { kind: 'turn'; x: number; reason: ReturnReason }
-  | { kind: 'home' | 'heart'; x: number }
+  | { kind: 'home' | 'heart' | 'relic'; x: number }
   | { kind: 'forged'; x: number; id: string };
 
 export const DEFAULT_ORDERS: Orders = { layer: 1, load: 1, keep: 40 };
@@ -379,6 +383,8 @@ function nextStop(world: World, place: Place, golem: LiveGolem, trip: Trip, capa
   const wrecks = world.wrecks.filter((wreck) => !golem.made || wreck.x <= LAYERS[golem.orders.layer].to);
   const hearts = wrecks.filter((wreck) => wreck.hearts?.length && wreck.x >= trip.x - 0.01).sort((a, b) => a.x - b.x);
   if (hearts.length) return hearts[0];
+  const relics = (world.relics ?? []).filter((relic) => relic.x >= trip.x - 0.01).sort((a, b) => a.x - b.x);
+  if (relics.length) return relics[0];
   const stops = [
     ...place.veins.filter((vein) => vein.layer === golem.orders.layer && (trip.dug[vein.id] ?? 0) < vein.units && ORE_WEIGHT[vein.ore] <= free),
     ...wrecks.filter((wreck) => wreck.cargo.length > 0 && ORE_WEIGHT[wreck.cargo[0]] <= free),
@@ -387,6 +393,11 @@ function nextStop(world: World, place: Place, golem: LiveGolem, trip: Trip, capa
 }
 
 function tickDig(world: World, place: Place, golem: LiveGolem, trip: Trip, stats: GolemStats, emit: (event: SimEvent) => void) {
+  if (world.relics?.some((relic) => relic.id === trip.digging)) {
+    trip.work += STEP / 0.9;
+    if (trip.work >= 1) { trip.work = 0; trip.relics = [...(trip.relics ?? []), trip.digging!]; world.relics = world.relics.filter((relic) => relic.id !== trip.digging); trip.digging = undefined; setMode(trip, 'walk'); emit({ kind: 'relic', x: trip.x }); }
+    return;
+  }
   const vein = place.veins.find((item) => item.id === trip.digging);
   const wreck = world.wrecks.find((item) => item.id === trip.digging);
   if (wreck?.hearts?.length) {
@@ -466,7 +477,7 @@ function tickRock(world: World, place: Place, golem: LiveGolem, trip: Trip, stat
 }
 
 function finishReport(world: World, golem: LiveGolem, trip: Trip, lost: boolean): Report {
-  return { golemId: golem.id, body: golem.body, lost, reason: trip.reason, x: trip.x, fn: Math.max(0, golem.fn), cargo: [...trip.cargo], toll: { ...trip.toll }, ...(golem.made ? { time: trip.time, breaking: trip.breaking, hearts: [...(trip.hearts ?? [])] } : {}), ...(world.foes ? { foes: world.foes.filter((foe) => foe.blows || foe.hits) } : {}) };
+  return { golemId: golem.id, body: golem.body, lost, reason: trip.reason, x: trip.x, fn: Math.max(0, golem.fn), cargo: [...trip.cargo], toll: { ...trip.toll }, ...(golem.made ? { time: trip.time, breaking: trip.breaking, hearts: [...(trip.hearts ?? [])] } : {}), ...(trip.relics && !lost ? { relics: [...trip.relics] } : {}), ...(world.foes ? { foes: world.foes.filter((foe) => foe.blows || foe.hits) } : {}) };
 }
 
 function collapse(world: World, golem: LiveGolem, trip: Trip, emit: (event: SimEvent) => void) {

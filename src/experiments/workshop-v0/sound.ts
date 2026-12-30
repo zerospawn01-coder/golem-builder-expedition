@@ -51,6 +51,8 @@ class WorkshopSound {
   condense() { [196, 246.9, 293.7, 392, 493.9].forEach((f, i) => this.tone(f, 0.15, 1.3, 'sine', f, i * 0.07)); this.burst('highpass', 3000, 0.6, 0.1, 0.8, 7000); }
   seat() { this.tone(98, 0.6, 0.5, 'sine', 55); this.tone(784, 0.12, 0.9); this.burst('bandpass', 1400, 2, 0.4, 0.08, 500); }
   awaken() { this.tone(41, 0.7, 2.4, 'sine', 62, 0, 0.05); [130.8, 196, 261.6, 329.6, 392].forEach((f, i) => { this.tone(f, 0.12, 2.8, 'triangle', f, i * 0.09, 0.25); this.tone(f * 1.004, 0.09, 2.6, 'sine', f * 1.004, i * 0.09, 0.3); }); this.burst('lowpass', 900, 0.7, 0.5, 1.4, 90); }
+  /** Something turning over, deep under the rock. */
+  throb(level: number) { this.tone(48, 0.4 * level, 0.34, 'triangle', 36); this.tone(96, 0.05 * level, 0.42, 'sawtooth', 88, 0.05, 0.04); this.burst('lowpass', 240, 2, 0.35 * level, 0.3, 90, 0.04); }
   thud(level = 1) { this.tone(66, 0.7 * level, 0.3, 'sine', 34); this.burst('lowpass', 520, 0.8, 0.6 * level, 0.24, 80); }
   shatter() { this.thud(1); for (let i = 0; i < 7; i += 1) this.burst('bandpass', 1200 + Math.random() * 2600, 1.6, 0.32, 0.09, 600, i * 0.045 + Math.random() * 0.03); }
   tap() { this.burst('bandpass', 1700, 2.4, 0.2, 0.04, 900); }

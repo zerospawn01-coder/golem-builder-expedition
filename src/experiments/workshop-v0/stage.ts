@@ -68,9 +68,9 @@ export class Stage {
   private heart() { const { glow } = this.build; this.figure.setHeart(glow?.color, this.awake ? 1 : 0.35); this.figure.setEyes(this.awake ? 1 : 0); if (!glow) this.figure.aura.uGlow.value.set('#6ff0d8'); this.room.circle.color.copy(this.figure.aura.uGlow.value); }
   setMode(mode: Mode) { this.mode = mode; if (mode === 'heart') this.yawGoal = 0; else this.dropOrb(); }
   /** How much of the picture the controls cover: along the bottom, or down the right side on a phone held sideways. */
-  setInset(px: number, side = 0) { this.inset = px; this.side = side; }
+  setInset(px: number, side = 0, top = this.top) { this.inset = px; this.side = side; this.top = top; }
   /** Room kept free for the strip along the top, so nothing ever sits on the golem's head. */
-  private readonly top = 52;
+  private top = 52;
 
   // -------------------------------------------------------------- the scrying mirror
 
@@ -84,8 +84,9 @@ export class Stage {
   /** Something happened out there. Only felt while the player is watching. */
   tell(event: SimEvent) {
     if (this.view2 !== 'mirror' || !this.trail) return; this.trail.react(event); const at = this.trail.spot(event); const shake = (n: number) => { this.shake = this.calm ? 0 : n; };
+    if (this.trail.molten && (event.kind === 'rockHit' || event.kind === 'rockMiss')) for (let i = 0; i < 60; i += 1) this.mote(new THREE.Vector3(event.x, 0.2 + Math.random() * 1.6, 0.2), i % 3 ? '#ff6a26' : '#ffd08a', 2.6, 0.9);
     if (event.kind === 'rockHit') { this.spray(at, 'stone', 22, 1.5, 1.4); sound.shatter(); buzz(60); shake(0.09); } if (event.kind === 'rockMiss') { this.spray(new THREE.Vector3(at.x, 0.1, 0), 'stone', 16, 1.3, 1.2); sound.thud(0.6); shake(0.03); }
-    if (event.kind === 'strike') { this.spray(at, 'stone', 4, 1); for (let i = 0; i < 9; i += 1) this.mote(at, '#ffc27a', 1.6, 0.4); sound.work('stone', false); } if (event.kind === 'ore') { const chest = new THREE.Vector3(this.trail.x - this.trail.dir * 0.6, 1.4, -0.2); for (let i = 0; i < 16; i += 1) this.mote(at, event.ore === 'crystal' ? '#7fd0ff' : '#ffdba0', 0.8, 0.9, chest); sound.work(event.ore === 'crystal' ? 'iron' : event.ore, true); }
+    if (event.kind === 'strike') { this.spray(at, 'stone', 4, 1); for (let i = 0; i < 9; i += 1) this.mote(at, '#ffc27a', 1.6, 0.4); sound.work('stone', false); } if (event.kind === 'ore') { const chest = new THREE.Vector3(this.trail.x - this.trail.dir * 0.6, 1.4, -0.2); for (let i = 0; i < 16; i += 1) this.mote(at, event.ore === 'crystal' ? '#7fd0ff' : event.ore === 'rune' ? '#6ff0d8' : '#ffdba0', 0.8, 0.9, chest); sound.work(event.ore === 'crystal' || event.ore === 'core' || event.ore === 'rune' ? 'iron' : event.ore, true); }
     if (event.kind === 'heart') { const chest = new THREE.Vector3(this.trail.x - this.trail.dir * 0.6, 1.4, -0.2); for (let i = 0; i < 50; i += 1) this.mote(at, '#ffd9a0', 0.9, 1.4, chest); sound.condense(); buzz([20, 40, 60]); }
     if (event.kind === 'blow') { const flesh = FLESH[event.foe]; this.spray(at, flesh, 7, 1.3); for (let i = 0; i < 12; i += 1) this.mote(at, '#ffd9a0', 2, 0.35); sound.work(flesh, false); shake(0.025); } if (event.kind === 'foeHit') { this.spray(at, 'stone', 10, 1.4); for (let i = 0; i < 10; i += 1) this.mote(at, '#ff7a52', 1.8, 0.4); sound.thud(0.8); buzz(30); shake(0.06); } if (event.kind === 'foeMiss') sound.tap(); if (event.kind === 'foeDown') { this.spray(at, FLESH[event.foe], 26, 1.8, 1.4); sound.shatter(); sound.bell('attack', 0.8); buzz([30, 30, 70]); shake(0.09); }
     if (event.kind === 'crash') { this.spray(at, 'stone', 12, 1.6, 1.5); sound.thud(0.9); shake(0.05); } if (event.kind === 'open') { this.spray(at, 'stone', 60, 2.4, 2.4); sound.shatter(); shake(0.12); } if (event.kind === 'turn') sound.bell('defense', 0.7); if (event.kind === 'fallen') { sound.shatter(); buzz([80, 40, 120]); }

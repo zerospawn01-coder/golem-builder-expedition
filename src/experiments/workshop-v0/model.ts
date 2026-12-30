@@ -30,7 +30,7 @@ export const TRAITS: Record<Trait, { name: string; note: string }> = {
   surge: { name: '瞬間的な出力増加', note: '動き出してしばらく、掘る・砕く・戦うが強い' },
   steady: { name: '長時間の稼働', note: '働いても擦り減りにくい' },
   mender: { name: '自己修復', note: '動きながら少しずつ直る' },
-  light: { name: '難所への耐性', note: '魔力嵐や木の根の中でも足が鈍らず、傷みにくい' },
+  light: { name: '難所への耐性', note: '魔力嵐、木の根、突風、水圧、毒霧の中でも傷みにくい' },
 };
 export const FLAWS: Record<Flaw, { name: string; note: string }> = {
   overheat: { name: '過熱しやすい', note: '長く動くと、熱で自分が傷む' },

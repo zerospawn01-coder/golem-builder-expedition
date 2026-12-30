@@ -1,6 +1,6 @@
 /** The figure itself: hewn blocks regenerated from the build, brass joints, carvings that hold light, and poses. */
 import * as THREE from 'three';
-import type { Build, Carving, Mat, Part, PartSpec } from './model';
+import { ELEMENT_COLOR, type Build, type Carving, type Element, type Mat, type Part, type PartSpec } from './model';
 
 export type BlockName = 'head' | 'torso' | 'upper' | 'fore' | 'thigh' | 'shin';
 export const BLOCK_PART: Record<BlockName, Part> = { head: 'head', torso: 'torso', upper: 'arms', fore: 'arms', thigh: 'legs', shin: 'legs' };
@@ -390,10 +390,13 @@ const ores = new Map<string, THREE.MeshStandardMaterial>();
 export function oreMaterial(ore: string) {
   let m = ores.get(ore); if (m) return m;
   if (ore === 'crystal') m = new THREE.MeshStandardMaterial({ color: '#1f63a8', emissive: '#1c6fe0', emissiveIntensity: 0.55, roughness: 0.22, metalness: 0.1, flatShading: true });
+  else if (ore.startsWith('core-')) m = new THREE.MeshStandardMaterial({ color: new THREE.Color(ELEMENT_COLOR[ore.slice(5) as Element]).multiplyScalar(0.35), emissive: ELEMENT_COLOR[ore.slice(5) as Element], emissiveIntensity: 0.6, roughness: 0.2 });
+  else if (ore === 'rune') m = new THREE.MeshStandardMaterial({ color: '#2c4a45', emissive: '#6ff0d8', emissiveIntensity: 0.5, roughness: 0.6, flatShading: true });
   else { const { map, bumpMap } = surfaceOf(ore as Mat); m = new THREE.MeshStandardMaterial({ map, bumpMap, bumpScale: 3, roughness: ore === 'iron' ? 0.5 : 0.9, metalness: ore === 'iron' ? 0.6 : 0, flatShading: true, ...(ore === 'iron' ? { emissive: '#ff6a1c', emissiveIntensity: 0.05 } : {}) }); }
   ores.set(ore, m); return m;
 }
 export function orePiece(ore: string, seed: number, size = 0.085): THREE.BufferGeometry {
   if (ore === 'crystal') { const g = new THREE.CylinderGeometry(size * 0.25, size * 0.8, size * 2.6, 6); return g; } if (ore === 'wood') return new THREE.CylinderGeometry(size * 0.55, size * 0.65, size * 2.6, 7);
+  if (ore.startsWith('core-')) return new THREE.IcosahedronGeometry(size * 0.8, 3); if (ore === 'rune') return new THREE.BoxGeometry(size * 1.3, size * 1.9, size * 0.45);
   const g = new THREE.DodecahedronGeometry(size * (0.9 + rand(seed) * 0.4)); g.scale(1, 0.8, 1.1); return g;
 }

@@ -16,17 +16,17 @@ export const SEALS = 5;
 export const WORLD_END = 100;
 
 export type Layer = 1 | 2 | 3;
-/** Clay is only dug in WORKSHOP_V0; here it never runs out. */
-export type Ore = 'wood' | 'stone' | 'iron' | 'crystal' | 'clay';
-export type Stocked = Exclude<Ore, 'clay'>;
+/** Clay, cores and runes are only dug in WORKSHOP_V0. Which core or rune it is depends on the place. */
+export type Ore = 'wood' | 'stone' | 'iron' | 'crystal' | 'clay' | 'core' | 'rune';
+export type Stocked = Exclude<Ore, 'clay' | 'core' | 'rune'>;
 
 export const LAYERS: Record<Layer, { name: string; from: number; to: number }> = {
   1: { name: '浅層', from: 0, to: 34 },
   2: { name: '中層', from: 34, to: 66 },
   3: { name: '深層', from: 66, to: WORLD_END },
 };
-export const ORE_WEIGHT: Record<Ore, number> = { wood: 1, stone: 1, iron: 1, crystal: 2, clay: 1 };
-export const ORE_NAME: Record<Ore, string> = { wood: '霊木', stone: '石材', iron: '鉄塊', crystal: '歪み結晶', clay: '魔力粘土' };
+export const ORE_WEIGHT: Record<Ore, number> = { wood: 1, stone: 1, iron: 1, crystal: 2, clay: 1, core: 1, rune: 1 };
+export const ORE_NAME: Record<Ore, string> = { wood: '霊木', stone: '石材', iron: '鉄塊', crystal: '歪み結晶', clay: '魔力粘土', core: '核', rune: 'ルーン' };
 export const FIELDS = [{ from: 36, to: 48, g: 1 }, { from: 72, to: 84, g: 1.9 }] as const;
 export const ROCKFALLS = [{ from: 15, to: 29, every: 8 }, { from: 49, to: 61, every: 6.5 }, { from: 86, to: 100, every: 4 }] as const;
 export const RUBBLE_X = 64;
@@ -48,8 +48,11 @@ export interface Place {
   rocks: ReadonlyArray<{ from: number; to: number; every: number }>;
   /** Where fallen stone bars the way. */ rubble?: number;
   /** Roots that catch slow feet. */ snags?: ReadonlyArray<{ from: number; to: number }>;
+  /** Stretches that wear a golem down in a way of their own: damage per second at a factor of 1. */ hazes?: ReadonlyArray<{ from: number; to: number; rate: number; kind: HazeKind }>;
   /** Burning ground: damage per second. */ embers?: ReadonlyArray<{ from: number; to: number; rate: number }>;
 }
+/** Wind pulls at the load, deep water presses on the shell, and fumes eat at the heart. */
+export type HazeKind = 'gust' | 'deep' | 'fume';
 export const RUIN: Place = { veins: VEINS, fields: FIELDS, rocks: ROCKFALLS, rubble: RUBBLE_X };
 
 /** Keepers taken from the hazards of the canonical regions. Only met in worlds that have `foes`. */
@@ -86,7 +89,7 @@ export interface Trip {
   recalled?: boolean;
   rockTimer: number;
   rock?: { x: number; t: number };
-  toll: { kneel: number; kneelHits: number; rock: number; rockHits: number; wear: number; heat?: number; foe?: number; snag?: number; ember?: number };
+  toll: { kneel: number; kneelHits: number; rock: number; rockHits: number; wear: number; heat?: number; foe?: number; snag?: number; ember?: number } & Partial<Record<HazeKind, number>>;
   /** Hearts picked up from golems that never came back. */
   hearts?: string[];
   /** Seconds until the foe strikes. */
@@ -194,6 +197,10 @@ const surgeOf = (golem: LiveGolem, trip: Trip) => (golem.made?.surge && trip.tim
 /** How badly roots catch a golem: nearly nothing for a quick one, everything for a slow one. */
 export const snagOf = (stats: GolemStats) => Math.max(0.05, Math.min(1, (9 - stats.mobility) / 7));
 const SNAG_WEAR = 1.3;
+/** Gusts come and go: 0 is still air. */
+export const gustAt = (time: number) => Math.max(0, Math.sin(time * 1.3));
+/** How hard a stretch is on this golem: a full load catches the wind, armour holds against water, a calm heart against fumes. */
+export const hazeOn = (kind: HazeKind, golem: LiveGolem, stats: GolemStats, load: number) => (kind === 'gust' ? (0.3 + 1.2 * load) * (golem.made?.poise ?? 1) : kind === 'deep' ? guardOf(stats) : golem.made?.wear ?? 1) * (1 - (golem.made?.lift ?? 0));
 /** Strength decides what a blow does, armour what gets through, quickness how often it is slipped. */
 export const blowOf = (stats: GolemStats) => 3 + stats.power;
 export const guardOf = (stats: GolemStats) => Math.max(0.3, 1.35 - 0.08 * stats.armor);
@@ -290,6 +297,8 @@ function tickTrip(world: World, place: Place, golem: LiveGolem, trip: Trip, emit
 
   const snag = place.snags?.some(within) ? snagOf(stats) * (1 - (golem.made?.lift ?? 0)) : 0;
   if (snag) { const damage = SNAG_WEAR * snag * wearing * STEP; golem.fn -= damage; trip.toll.snag = (trip.toll.snag ?? 0) + damage; }
+  const haze = place.hazes?.find(within); const gust = haze?.kind === 'gust' ? gustAt(trip.time) : 0;
+  if (haze) { const damage = haze.rate * hazeOn(haze.kind, golem, stats, weight / capacity) * (haze.kind === 'gust' ? gust * 2 : 1) * STEP; golem.fn -= damage; trip.toll[haze.kind] = (trip.toll[haze.kind] ?? 0) + damage; }
   const ember = golem.made?.fireproof ? undefined : place.embers?.find(within);
   if (ember) { golem.fn -= ember.rate * STEP; trip.toll.ember = (trip.toll.ember ?? 0) + ember.rate * STEP; }
 
@@ -347,7 +356,7 @@ function tickTrip(world: World, place: Place, golem: LiveGolem, trip: Trip, emit
   }
 
   // Walking.
-  const next = trip.x + trip.dir * speedOf(stats, golem.fn, weight / capacity, gravity) * (1 - (golem.made?.drag ?? 0) * (weight / capacity)) / (golem.made ? 1 + 0.4 * pressOf(golem, weight, gravity) : 1) / (1 + 0.9 * snag) * STEP;
+  const next = trip.x + trip.dir * speedOf(stats, golem.fn, weight / capacity, gravity) * (1 - (golem.made?.drag ?? 0) * (weight / capacity)) / (golem.made ? 1 + 0.4 * pressOf(golem, weight, gravity) : 1) / (1 + 0.9 * snag) / (1 + gust * (1 - (golem.made?.lift ?? 0))) * STEP;
   if (trip.dir === 1) {
     if (place.rubble && world.rubble > 0 && next >= place.rubble - 1.6 && trip.x < place.rubble) { trip.work = 0; setMode(trip, 'break'); return; }
     const foe = world.foes?.find((item) => item.hp > 0 && trip.x < item.x && next >= item.x - REACH);
@@ -466,7 +475,7 @@ function collapse(world: World, golem: LiveGolem, trip: Trip, emit: (event: SimE
 
 function arrive(world: World, golem: LiveGolem, trip: Trip, emit: (event: SimEvent) => void) {
   world.report = finishReport(world, golem, trip, false);
-  for (const ore of trip.cargo) if (ore !== 'clay') world.stock[ore] += 1;
+  for (const ore of trip.cargo) if (ore in world.stock) world.stock[ore as Stocked] += 1;
   world.seals = Math.min(SEALS, world.seals + trip.cargo.filter((ore) => ore === 'crystal').length);
   delete golem.trip;
   emit({ kind: 'home', x: 0 });

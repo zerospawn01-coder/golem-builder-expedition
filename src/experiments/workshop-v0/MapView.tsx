@@ -18,8 +18,8 @@ const SIGN: Record<PlaceId | 'home', string> = {
   region_sky: 'M-16 0H16L7 9 2 6-3 13-8 6ZM-9 0V-9H-4V0M4 0V-12H9V0M-20-6H-15M14-9H21',
   region_marsh: 'M-19 10H19M-12 10Q-13-2-9-9M-8 10V-3M5 10Q4 0 8-6M10 10V1M-4 4Q0 0 3 4M-16-10Q-12-14-8-11M4-11Q9-15 14-11',
   region_ruins: 'M-19 11H19M-15 11V-6H-9V11M9 11V-6H15V11M-19-6L0-17 19-6ZM-4 11V0H4V11',
-  // A giant of stone asleep inside its mountain, the seat of its heart empty: never a factory.
-  region_foundry: 'M-21 12L-17-3-9-14 0-19 9-14 17-3 21 12ZM-13 12L-12 0-8-4H-4.5L-5-9-2.5-12H2.5L5-9 4.5-4H8L12 0 13 12M-2.6-7.5H-1.4M1.4-7.5H2.6M-2.7 3A2.7 2.7 0 1 0 2.7 3A2.7 2.7 0 1 0-2.7 3M-7.5 12V6M7.5 12V6',
+  // What one goes there for, drawn as in an old book of alchemy: the heart itself.
+  region_foundry: 'M-3-9V-17H2V-11Q4-15 9-14L10-9Q15-5 13 2 10 11 0 16-12 10-13 1-13-7-3-9ZM-8-8L-11-14M-3.2 1A3.2 3.2 0 1 0 3.2 1A3.2 3.2 0 1 0 -3.2 1M0 4.2V10M-3-.5L-8-3M3-.5L8-4',
 };
 /** How far a way swings out, where it would run over a name otherwise. */
 const BEND: Partial<Record<PlaceId, number>> = { region_volcano: 0.27, region_marsh: 0.27, region_mine: 0.05 };

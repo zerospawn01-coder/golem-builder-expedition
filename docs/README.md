@@ -26,6 +26,8 @@ When documents disagree, use this order:
 | Document | Status |
 |---|---|
 | [`experiments/GRAVITY_DEPTH_V0_SPEC.md`](experiments/GRAVITY_DEPTH_V0_SPEC.md) | Non-canonical vertical slice; product integration in progress |
+| [`experiments/WORKSHOP_V0_SPEC.md`](experiments/WORKSHOP_V0_SPEC.md) | Non-canonical prototype; awaiting owner review |
+| [`experiments/WORKSHOP_SYSTEM_LEDGER.md`](experiments/WORKSHOP_SYSTEM_LEDGER.md) | Every system and its state; check it line by line before rebuilding a prototype |
 | [`experiments/R2_BLUEPRINT_LIBRARY_V1_PREREGISTRATION.md`](experiments/R2_BLUEPRINT_LIBRARY_V1_PREREGISTRATION.md) | Frozen V1 schema, telemetry, metrics, and thresholds |
 | [`experiments/R2_BLUEPRINT_LIBRARY_V1_AUTOMATED_RESULT.md`](experiments/R2_BLUEPRINT_LIBRARY_V1_AUTOMATED_RESULT.md) | Implementation complete; machine PASS; behavioral evidence insufficient |
 | [`experiments/R2_BLUEPRINT_LIBRARY_V1_BEHAVIORAL_PROTOCOL.md`](experiments/R2_BLUEPRINT_LIBRARY_V1_BEHAVIORAL_PROTOCOL.md) | Human evidence collection and reporting procedure |

@@ -139,6 +139,14 @@ export function rebuild(shop: Shop, id: string): Shop { const golem = golemOf(sh
 /** Walking over to the workshop with one of them chosen: a rebuild left half done on another must not be what stands there. */
 export function bringIn(shop: Shop, id?: string): Shop { if (!id || !shop.plan.of || shop.plan.of === id) return shop; const next = rebuild(shop, id); return next.plan.of === id ? next : clearPlan(shop); }
 export const clearPlan = (shop: Shop): Shop => ({ ...shop, plan: { body: shop.plan.body, rune: shop.plan.rune } });
+/** Those in the hall who could leave at once. */
+export const able = (shop: Shop) => waiting(shop).filter((golem) => golem.heart && !golem.mend);
+/** Setting out straight from the workshop: with the golem on the wheel if it is finished and nothing about it is being changed, or else with one from the hall. A rebuild left half done stays as it is. */
+export function setOut(shop: Shop, chosen?: string): { shop: Shop; id: string; own: boolean } | undefined {
+  if (shop.fresh) return { shop: toHall(shop), id: shop.fresh, own: true }; const { plan } = shop; const on = plan.of ? golemOf(shop, plan.of) : undefined;
+  if (on?.heart && on.body === plan.body && on.rune === plan.rune && on.heart === plan.heart) return { shop: clearPlan(shop), id: on.id, own: true };
+  const ones = able(shop); const one = ones.find((golem) => golem.id === chosen) ?? ones[0] ?? waiting(shop)[0]; return one && { shop, id: one.id, own: false };
+}
 
 // ---------------------------------------------------------------- designs
 

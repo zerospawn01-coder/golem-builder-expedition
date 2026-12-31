@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { BLOCK_PART, GolemFigure, coreClock, coreMaterial, halo, hewn, oreMaterial, type BlockName, type Pose } from './golem3d';
 import type { Build, Heart, Mat } from './model';
-import { ELEMENT_COLOR } from './model';
+import { hueOf } from './model';
 import { FLESH } from './foes';
 import { buildRoom, type Room } from './room';
 import { buzz, sound } from './sound';
@@ -14,7 +14,7 @@ import type { SimEvent, World } from '../live-expedition-v0/sim';
 export type Mode = 'heart' | 'build';
 export type View = 'bench' | 'yard' | 'mirror';
 export interface Hooks { woke(): void; /** A golem in the waiting hall was touched. */ pick(id: string): void }
-export interface Away { id: string; place: PlaceId; build: Build; world: World }
+export interface Away { id: string; place: PlaceId; build: Build; world: World; /** The last room of the works has been found. */ room?: boolean }
 const CHIP: Record<Mat, string> = { stone: '#8d867b', iron: '#6d7a88', wood: '#b0834c', clay: '#b0603f' };
 const FOV = 32; const SPAN = 2 * Math.tan((FOV * Math.PI) / 360);
 /** Keep the air as clear at a distance as it is close by. */
@@ -79,7 +79,7 @@ export class Stage {
   follow(away: Away | undefined) { this.away = away; if (!away && this.view2 === 'mirror') this.look2('bench'); }
   look2(view: View) {
     if (view === this.view2 || (view === 'mirror' && !this.away)) return; this.view2 = view; this.motes = []; for (const chip of this.chips) if (chip) chip.life = 0.01; this.camD = 0; this.hall.d = 0;
-    if (view === 'mirror') { const { id, place, build, world } = this.away!; if (this.trail?.place !== place) { this.trail?.dispose(); this.trail = new Trail(this.scene.environment, place); } this.trail.enter(id, build, world); this.camX = world.golems[0]?.trip?.x ?? 0; }
+    if (view === 'mirror') { const { id, place, build, world, room } = this.away!; if (this.trail?.place !== place) { this.trail?.dispose(); this.trail = new Trail(this.scene.environment, place); } this.trail.open = !!room; this.trail.enter(id, build, world); this.camX = world.golems[0]?.trip?.x ?? 0; }
     if (view === 'yard') { this.yard ??= new Yard(this.scene.environment); this.yard.set(this.guests, this.chosen); }
     const home = view === 'mirror' ? this.trail!.scene : view === 'yard' ? this.yard!.scene : this.scene; home.add(this.chipMesh, this.points);
   }
@@ -112,14 +112,14 @@ export class Stage {
 
   /** Material goes in, and after a moment a heart rises that nobody has seen before. */
   brew(heart: Heart, done: () => void) {
-    this.dropOrb(); this.brewing = { heart, t: 0, done }; const c = this.room.crucible; c.color.set(ELEMENT_COLOR[heart.element]); c.streamMaterial.color.set(ELEMENT_COLOR[heart.element]); this.room.stoke();
+    this.dropOrb(); this.brewing = { heart, t: 0, done }; const c = this.room.crucible; c.color.set(hueOf(heart)); c.streamMaterial.color.set(hueOf(heart)); this.room.stoke();
   }
   /** Take a heart from the shelf to look at it. */
   show(heart: Heart | undefined) { if (this.brewing) return; if (!heart) { this.dropOrb(); return; } if (this.orbHeart?.id === heart.id && this.orb.visible) return; this.present(heart); this.orb.position.y += 0.35; }
   private present(heart: Heart) {
-    const color = ELEMENT_COLOR[heart.element]; this.orbHeart = heart; this.orbFly = undefined; this.orb.visible = true; this.orbBall.material.uniforms.uColor.value.set(color); this.orbHalo.material.color.set(color); this.orb.position.copy(this.room.crucible.group.position).add(new THREE.Vector3(0, 0.5, 0));
+    const color = hueOf(heart); this.orbHeart = heart; this.orbFly = undefined; this.orb.visible = true; this.orbBall.material.uniforms.uColor.value.set(color); this.orbHalo.material.color.set(color); this.orb.position.copy(this.room.crucible.group.position).add(new THREE.Vector3(0, 0.5, 0));
   }
-  private condense() { const { heart, done } = this.brewing!; this.brewing = undefined; this.room.crucible.setLevel(0.12); this.present(heart); sound.pour(0, false); sound.condense(); buzz([20, 40, 20]); const color = ELEMENT_COLOR[heart.element]; for (let i = 0; i < 30 + heart.output * 0.5; i += 1) this.mote(this.orb.position, color, 0.8 + heart.output / 70, 1.2); done(); }
+  private condense() { const { heart, done } = this.brewing!; this.brewing = undefined; this.room.crucible.setLevel(0.12); this.present(heart); sound.pour(0, false); sound.condense(); buzz([20, 40, 20]); const color = hueOf(heart); for (let i = 0; i < 30 + heart.output * 0.5; i += 1) this.mote(this.orb.position, color, 0.8 + heart.output / 70, 1.2); done(); }
   dropOrb() { this.orb.visible = false; this.orbHeart = undefined; this.orbFly = undefined; }
   /** The heart flies into the chest. */
   seat(heart: Heart, done: () => void) { if (this.orbHeart?.id !== heart.id || !this.orb.visible) { this.present(heart); this.orb.position.set(0, 0.7, 1.7); } this.yawGoal = 0; this.orbFly = { t: 0, from: this.orb.position.clone(), done }; }
@@ -213,7 +213,7 @@ export class Stage {
     if (!this.orb.visible) return; this.orb.userData.age += dt; const pulse = 1 + Math.sin(this.time * 5) * 0.06; this.orbHalo.scale.setScalar(0.85 * pulse); this.orbBall.rotation.y += dt; const heart = this.figure.aura.uHeart.value;
     // Fierce hearts burn larger, unstable ones never quite hold still.
     const h = this.orbHeart!; const wild = 1 - h.stability / 100; this.orb.scale.setScalar((0.85 + h.output / 170) * (1 + wild * 0.12 * Math.sin(this.time * 19) * Math.sin(this.time * 5.3))); this.orbBall.material.uniforms.uPower.value = 0.75 + 0.35 * (h.output / 100) - wild * 0.4 * Math.max(0, Math.sin(this.time * 15) * Math.sin(this.time * 4.1));
-    if (this.orbFly) { const fly = this.orbFly; fly.t += dt * 2.1; const t = Math.min(1, fly.t); const e = t * t * (3 - 2 * t); this.orb.position.lerpVectors(fly.from, heart, e); this.orb.position.z += Math.sin(t * Math.PI) * 0.35; if (t >= 1) { const color = ELEMENT_COLOR[h.element]; this.dropOrb(); sound.seat(); buzz([30, 20, 50]); this.glowKick = 1; this.shake = this.calm ? 0 : 0.03; for (let k = 0; k < 40; k += 1) this.mote(heart, color, 1.5, 1); fly.done(); return; } } else { const rest = c.group.position.clone(); rest.y += 0.98 + Math.sin(this.time * 2) * 0.04; this.orb.position.lerp(rest, 1 - Math.exp(-5 * dt)); }
+    if (this.orbFly) { const fly = this.orbFly; fly.t += dt * 2.1; const t = Math.min(1, fly.t); const e = t * t * (3 - 2 * t); this.orb.position.lerpVectors(fly.from, heart, e); this.orb.position.z += Math.sin(t * Math.PI) * 0.35; if (t >= 1) { const color = hueOf(h); this.dropOrb(); sound.seat(); buzz([30, 20, 50]); this.glowKick = 1; this.shake = this.calm ? 0 : 0.03; for (let k = 0; k < 40; k += 1) this.mote(heart, color, 1.5, 1); fly.done(); return; } } else { const rest = c.group.position.clone(); rest.y += 0.98 + Math.sin(this.time * 2) * 0.04; this.orb.position.lerp(rest, 1 - Math.exp(-5 * dt)); }
     if (this.orb.visible && Math.random() < dt * 14) this.mote(this.orb.position, '#' + this.orbHalo.material.color.getHexString(), 0.4, 0.8);
   }
   private cameraWork(dt: number) {

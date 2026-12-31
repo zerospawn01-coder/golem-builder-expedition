@@ -46,7 +46,8 @@ export type Recipe = Partial<Record<Element, number>>;
 export interface Heart {
   id: string; serial: number; element: Element; recipe: Recipe; seed: number;
   /** 0–100 */ output: number; /** 0–100 */ stability: number;
-  trait: Trait; flaw: Flaw;
+  trait: Trait; /** Every heart made in the workshop has one. */ flaw?: Flaw;
+  /** The heart of the first golem that ever walked. */ first?: true;
   /** Expeditions it has come back from. */ runs: number;
   /** Given by the player. Without one it goes by its make and number. */ name?: string; tale?: Tale;
   /** The body it was lost with, while it lies out there. */ fell?: { body: Mat; rune: RuneType; gains?: Gain[]; place: string; layer: 1 | 2 | 3 };
@@ -81,9 +82,21 @@ export function forgeHeart(recipe: Recipe, seed: number, id: string, serial: num
   const { traits, flaws } = oddsOf(temper, recipe); const trait = draw(traits, roll()); const clash = CLASH[trait]; if (clash) delete (flaws as Partial<Record<Flaw, number>>)[clash];
   return { id, serial, element: mainOf(recipe), recipe, seed, output: level(26 + 56 * temper + swing()), stability: level(26 + 56 * (1 - temper) + swing()), trait, flaw: draw(flaws, roll()), runs: 0 };
 }
+
+/**
+ * The one heart that was not made here: that of the first golem that ever walked. All four elements burn in it, so a
+ * body takes on everything it is able to with it. It has no flaw, but it is long since finished: strengthening gives little.
+ * It cannot be made again, so it is never broken up, and no design can promise it.
+ */
+export const FIRST_ID = 'first'; export const FIRST_NAME = '最初に歩いた者';
+export const firstHeart = (): Heart => ({ id: FIRST_ID, serial: 0, element: 'water', recipe: { fire: 1, water: 1, wind: 1, earth: 1 }, seed: 412, output: 72, stability: 72, trait: 'mender', runs: 0, first: true });
+export const FIRST_COLOR = '#fff0cc';
+export const hueOf = (heart: Pick<Heart, 'element' | 'first'>) => (heart.first ? FIRST_COLOR : ELEMENT_COLOR[heart.element]);
+/** What makes a heart its own: what helps, and what holds it back. */
+export const marksOf = (heart: Heart): Array<{ name: string; note: string; bad?: true }> => [...(heart.first ? [{ name: '四つの灯', note: 'その体で宿せる特性を、全て宿す' }] : []), TRAITS[heart.trait], ...(heart.flaw ? [{ ...FLAWS[heart.flaw], bad: true as const }] : [])];
 /** What it is called, in a body or on the shelf. */
 export const callName = (heart: Heart) => heart.name ?? heartName(heart);
-export const heartName = (heart: Heart) => `${ELEMENT_NAME[heart.element]}の心臓 ${String(heart.serial).padStart(3, '0')}`;
+export const heartName = (heart: Heart) => heart.first ? `${FIRST_NAME}の心臓` : `${ELEMENT_NAME[heart.element]}の心臓 ${String(heart.serial).padStart(3, '0')}`;
 export const levelName = (value: number) => (value >= 72 ? '高い' : value >= 58 ? 'やや高い' : value >= 42 ? '普通' : value >= 28 ? 'やや低い' : '低い');
 
 // ---------------------------------------------------------------- strengthening
@@ -101,7 +114,7 @@ export const BENT_NAME: Record<Bent, string> = { 1: '苦手', 2: '普通', 3: '�
 /** Every trait raises one of them and every flaw lowers one; a very high or very low output or stability does too. */
 const LEANS: Record<Boost, ['output' | 'stability', Trait, Flaw]> = { load: ['output', 'steady', 'drag'], full: ['stability', 'mender', 'brittle'], pace: ['output', 'surge', 'dull'], adapt: ['stability', 'light', 'overheat'] };
 export function bentOf(heart: Heart, kind: Boost): Bent {
-  const [side, good, bad] = LEANS[kind]; return Math.max(1, Math.min(3, Math.round(2 + (heart[side] - 50) / 60 + (heart.trait === good ? 1 : 0) - (heart.flaw === bad ? 1 : 0)))) as Bent;
+  if (heart.first) return 1; const [side, good, bad] = LEANS[kind]; return Math.max(1, Math.min(3, Math.round(2 + (heart[side] - 50) / 60 + (heart.trait === good ? 1 : 0) - (heart.flaw === bad ? 1 : 0)))) as Bent;
 }
 const YIELD: Record<Boost, Record<Bent, number>> = { load: { 1: 1, 2: 2, 3: 3 }, full: { 1: 10, 2: 15, 3: 20 }, pace: { 1: 1, 2: 2, 3: 3 }, adapt: { 1: 25, 2: 35, 3: 50 } };
 export const gainOf = (heart: Heart, kind: Boost) => YIELD[kind][bentOf(heart, kind)];
@@ -128,7 +141,7 @@ export interface Golem extends Plan {
   /** Being mended: from one condition to another, between two moments. */ mend?: { from: number; to: number; start: number; end: number };
 }
 /** The canonical abilities that appear when body, heart and rune come together. They decide where it can go. */
-export const giftsOf = (plan: Plan, heart?: Heart): TraitType[] => (heart ? getGolemTraits(plan.body, heart.element, plan.rune) : []);
+export const giftsOf = (plan: Plan, heart?: Heart): TraitType[] => (!heart ? [] : heart.first ? [...new Set(ELEMENTS.flatMap((element) => getGolemTraits(plan.body, element, plan.rune)))] : getGolemTraits(plan.body, heart.element, plan.rune));
 export const giftName = (gift: TraitType) => GIFTS[gift].name;
 export function statsFor(body: Mat, rune: RuneType, heart?: Heart): GolemStats {
   if (!heart) { const { power, armor, mobility, work } = calculateGolemStats(body, 'fire', rune); return { power: power - 4, armor, mobility, work }; }
@@ -146,10 +159,10 @@ export function madeOf(body: Mat, rune: RuneType, heart: Heart, gains?: Gain[], 
     shock: heart.flaw === 'brittle' ? 1.7 : 1, burst: heart.flaw === 'dull' ? 0.65 : 1, drag: heart.flaw === 'drag' ? 0.4 : 0,
     lift: heart.trait === 'light' ? 0.45 : 0, mend: heart.trait === 'mender' ? 0.3 : 0,
     ...(heart.trait === 'surge' ? { surge: { seconds: 40, by: 1.8 } } : {}), ...(heart.flaw === 'overheat' ? { heat: { after: 55, rate: 1 } } : {}),
-    ...(getGolemTraits(body, heart.element, rune).includes('heat_proof') ? { fireproof: true } : {}),
+    ...(giftsOf({ body, rune }, heart).includes('heat_proof') ? { fireproof: true } : {}),
   };
 }
-export const kindName = (golem: Plan, heart?: Heart) => (heart ? `${ELEMENT_NAME[heart.element]}の${BODY_NAME[golem.body]}人形 ${String(heart.serial).padStart(3, '0')}` : `${BODY_NAME[golem.body]}の体`);
+export const kindName = (golem: Plan, heart?: Heart) => (heart?.first ? FIRST_NAME : heart ? `${ELEMENT_NAME[heart.element]}の${BODY_NAME[golem.body]}人形 ${String(heart.serial).padStart(3, '0')}` : `${BODY_NAME[golem.body]}の体`);
 export const golemName = (golem: Plan, heart?: Heart) => heart?.name ?? kindName(golem, heart);
 export type Cast = Pick<Heart, 'element' | 'output' | 'stability' | 'seed'>;
 export const castOf = ({ element, output, stability, seed }: Heart): Cast => ({ element, output, stability, seed });
@@ -186,5 +199,5 @@ export function looksOf(body: Mat, rune: RuneType, heart?: Heart, gains?: Gain[]
   const count = 4 + Math.round(heart.output / 14); const jag = 0.012 + 0.09 * (1 - heart.stability / 100); const strokes: number[][] = [];
   for (let i = 0; i < count; i += 1) { let angle = Math.PI * (0.94 + (1.12 * (i + 0.5)) / count) + (roll() - 0.5) * 0.2; let x = 0.5 + Math.cos(angle) * 0.13; let y = 0.73 + Math.sin(angle) * 0.13; const line = [4, x, y]; const steps = 4 + Math.round(heart.output / 25); for (let k = 0; k < steps; k += 1) { angle += (roll() - 0.5) * 14 * jag; x += Math.cos(angle) * 0.085 + (roll() - 0.5) * jag; y += Math.sin(angle) * 0.085 + (roll() - 0.5) * jag; if (x < 0.06 || x > 0.94 || y < 0.05 || y > 0.95) break; line.push(+x.toFixed(3), +y.toFixed(3)); } if (line.length >= 7) strokes.push(line); }
   parts.torso.carving = { mesh: 'torso', score: 0.35 + 0.65 * (heart.output / 100), strokes };
-  return { parts, ...marks, glow: { element: heart.element, color: ELEMENT_COLOR[heart.element], flicker: 1 - heart.stability / 100, embers: heart.flaw === 'overheat' } };
+  return { parts, ...marks, glow: { element: heart.element, color: hueOf(heart), flicker: 1 - heart.stability / 100, embers: heart.flaw === 'overheat' } };
 }

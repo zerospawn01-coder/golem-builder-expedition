@@ -85,5 +85,7 @@ SITES.region_foundry = {
   relics: [{ id: 'wreck', x: 4, layer: 1 }, { id: 'make', x: 8, layer: 1 }, { id: 'draft', x: 37.5, layer: 2 }, { id: 'log', x: 74.6, layer: 3 }],
   dangers: { 1: [], 2: ['落ちる槌'], 3: ['採掘用魔導機', '落ちる槌'] },
 };
+/** The last room lies at the very end of the works. The first golem that ever walked sits there, asleep. */
+export const ROOM = { place: 'region_foundry' as PlaceId, x: 98.8 };
 SITES.region_mine.recipe = '霊木＋火の心臓、または 地の心臓＋再生ルーン';
 SITES.region_ruins.recipe = '水の心臓＋攻撃ルーン';

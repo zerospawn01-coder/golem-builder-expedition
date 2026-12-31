@@ -24,16 +24,16 @@ const SIGN: Record<PlaceId | 'home', string> = {
 const BEND: Partial<Record<PlaceId, number>> = { region_volcano: 0.27, region_marsh: 0.27, region_mine: 0.05 };
 /** From where the way leads on: where its legend lies, or what it lies behind. */
 const comesFrom = (shop: Shop, id: PlaceId): PlaceId | 'home' | undefined => {
-  if (id === 'region_quarry' || id === 'region_forest') return 'home'; if (SITES[id].sealed) return 'region_ruins';
+  if (id === 'region_quarry' || id === 'region_forest') return 'home'; if (SITES[id].sealed) return shop.places.includes(id) ? 'region_ruins' : undefined;
   const found = told(shop, id)[0]; return PLACES.find((from) => SITES[from].relics?.some((relic) => (found ? relic.id === found : shop.reached.includes(id) && shop.reached.includes(from) && relic.id.startsWith(`lg-${id.slice(7)}`))));
 };
 /** How a place stands on the map: a mark that a legend has since been found for counts as new. */
-const inkOf = (shop: Shop, id: PlaceId) => { const state = onMap(shop, id); return state && `map:${id}:${state === 'mark' ? told(shop, id).length : 'known'}`; };
+const inkOf = (shop: Shop, id: PlaceId) => { const state = onMap(shop, id); return state && `map:${id}:${state === 'known' ? 'known' : SITES[id].sealed ? (shop.places.includes(id) ? 'open' : 'shut') : told(shop, id).length}`; };
 /** Something on the map the player has not looked at yet. */
 export const newsOnMap = (shop: Shop) => PLACES.flatMap((id) => { const ink = inkOf(shop, id); return ink && !shop.knows.includes(ink) ? [ink] : []; });
 
 /** Old paper: drawn once for its size, never while the map is in use. */
-function drawPaper(canvas: HTMLCanvasElement) {
+function drawPaper(canvas: HTMLCanvasElement, rose: boolean) {
   const w = canvas.clientWidth; const h = canvas.clientHeight; const c = canvas.getContext('2d'); if (!w || !h || !c) return; const ratio = Math.min(2, window.devicePixelRatio || 1); canvas.width = Math.round(w * ratio); canvas.height = Math.round(h * ratio); c.scale(ratio, ratio);
   let seed = 7; const roll = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
   // The edge is torn: a slow wander with small bites taken out of it.
@@ -50,17 +50,21 @@ function drawPaper(canvas: HTMLCanvasElement) {
   crease(w * 0.335, 0, w * 0.335, h); crease(w * 0.67, 0, w * 0.67, h); crease(0, h * 0.505, w, h * 0.505);
   trace(); c.strokeStyle = 'rgba(48,24,6,.5)'; c.lineWidth = 9; c.filter = 'blur(4px)'; c.stroke(); c.filter = 'none'; c.lineWidth = 1.6; c.stroke();
   // A compass rose in the corner; the rest is left for the golems to fill.
-  c.translate(31, 34); c.strokeStyle = c.fillStyle = 'rgba(58,32,12,.62)'; c.lineWidth = 1; c.beginPath(); c.arc(0, 0, 9, 0, 6.3); c.stroke(); for (let i = 0; i < 8; i += 1) { const long = i % 2 ? 9 : 17; c.beginPath(); c.moveTo(0, -long); c.lineTo(2.6, 0); c.lineTo(0, 0); c.closePath(); c.fill(); c.beginPath(); c.moveTo(0, -long); c.lineTo(-2.6, 0); c.lineTo(0, 0); c.closePath(); c.stroke(); c.rotate(Math.PI / 4); }
+  if (rose) { c.translate(31, 34); c.strokeStyle = c.fillStyle = 'rgba(58,32,12,.62)'; c.lineWidth = 1; c.beginPath(); c.arc(0, 0, 9, 0, 6.3); c.stroke(); for (let i = 0; i < 8; i += 1) { const long = i % 2 ? 9 : 17; c.beginPath(); c.moveTo(0, -long); c.lineTo(2.6, 0); c.lineTo(0, 0); c.closePath(); c.fill(); c.beginPath(); c.moveTo(0, -long); c.lineTo(-2.6, 0); c.lineTo(0, 0); c.closePath(); c.stroke(); c.rotate(Math.PI / 4); } }
   c.restore();
 }
+/** A sheet of it, as large as what it lies under. */
+export const Paper: React.FC<{ rose?: boolean }> = ({ rose = false }) => {
+  const paper = useRef<HTMLCanvasElement>(null);
+  useEffect(() => { const canvas = paper.current; if (!canvas) return undefined; let size = ''; const draw = () => { const next = `${canvas.clientWidth}x${canvas.clientHeight}`; if (next !== size) { size = next; drawPaper(canvas, rose); } }; draw(); const watch = new ResizeObserver(draw); watch.observe(canvas); return () => watch.disconnect(); }, [rose]);
+  return <canvas ref={paper} aria-hidden />;
+};
 
 /** The way out: a sheet that starts nearly blank, marked by what golems bring home and drawn in where they have been. */
 export const MapView: React.FC<{ shop: Shop; asked?: PlaceId; bloom: string[]; canEnter: (id: PlaceId) => boolean; onPick: (id: PlaceId) => void }> = ({ shop, asked, bloom, canEnter, onPick }) => {
-  const paper = useRef<HTMLCanvasElement>(null);
-  useEffect(() => { const canvas = paper.current; if (!canvas) return undefined; let size = ''; const draw = () => { const next = `${canvas.clientWidth}x${canvas.clientHeight}`; if (next !== size) { size = next; drawPaper(canvas); } }; draw(); const watch = new ResizeObserver(draw); watch.observe(canvas); return () => watch.disconnect(); }, []);
   const shown = PLACES.flatMap((id) => { const state = onMap(shop, id); return state ? [{ id, state, from: comesFrom(shop, id), fresh: bloom.indexOf(inkOf(shop, id)!) }] : []; });
   return <div className="ws-map"><div className="ws-sheet">
-    <canvas ref={paper} aria-hidden />
+    <Paper rose />
     <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden>{shown.map(({ id, state, from, fresh }) => { if (!from) return null; const [x, y] = SPOT[from]; const [u, v] = SPOT[id]; const bend = BEND[id] ?? 0.13; return <path key={id + state} d={`M${x} ${y}Q${(x + u) / 2 + (v - y) * bend} ${(y + v) / 2 - (u - x) * bend} ${u} ${v}`} vectorEffect="non-scaling-stroke" data-dim={state === 'mark' || undefined} data-fresh={fresh >= 0 || undefined} />; })}</svg>
     <span className="ws-pin" style={{ left: `${SPOT.home[0]}%`, top: `${SPOT.home[1]}%` }}><svg viewBox="-22 -22 44 44" aria-hidden><path d={SIGN.home} /></svg><b>工房</b></span>
     {shown.map(({ id, state, fresh }) => { const pieces = told(shop, id).length; const torn = id === 'region_ruins' && state === 'mark' && pieces > 0; return <button key={id + state} type="button" className="ws-pin" style={{ left: `${SPOT[id][0]}%`, top: `${SPOT[id][1]}%`, '--at': `${Math.max(0, fresh) * 0.16}s` } as React.CSSProperties} data-state={state} data-fresh={fresh >= 0 || undefined} data-shut={!canEnter(id) || undefined} data-hint={(id === 'region_quarry' && !shop.knows.includes('send')) || undefined} aria-pressed={asked === id} onClick={() => onPick(id)}>

@@ -1,6 +1,7 @@
 /** The workshop as something to watch: hearts being made, golems put together and woken. The player only turns the wheel. */
 import * as THREE from 'three';
-import { BLOCK_PART, GolemFigure, coreClock, coreMaterial, halo, hewn, oreMaterial, type BlockName, type Pose } from './golem3d';
+import { BLOCK_PART, GolemFigure, coreClock, coreMaterial, halo, hewn, oreMaterial, type BlockName, type Figure, type Pose } from './golem3d';
+import { figureOf } from './grown3d';
 import type { Build, Heart, Mat } from './model';
 import { hueOf } from './model';
 import { FLESH } from './foes';
@@ -26,7 +27,7 @@ interface Mote { p: THREE.Vector3; v: THREE.Vector3; life: number; max: number; 
 
 export class Stage {
   private renderer: THREE.WebGLRenderer; private scene = new THREE.Scene(); private camera = new THREE.PerspectiveCamera(FOV, 1, 0.1, 160); private room: Room;
-  private ray = new THREE.Raycaster(); figure!: GolemFigure; private yard?: Yard; private guests: Resident[] = []; private chosen?: string; private near = false; private hall = { x: 0, y: HALL.row, d: 0 }; private frame = 0; private last = 0; private time = 0; private slow = 0; private ratio = Math.min(2, window.devicePixelRatio || 1);
+  private ray = new THREE.Raycaster(); figure!: Figure; /** The body its heart will grow, ready for the moment it wakes. */ private grown?: { build: Build; figure: Figure }; private yard?: Yard; private guests: Resident[] = []; private chosen?: string; private near = false; private hall = { x: 0, y: HALL.row, d: 0 }; private frame = 0; private last = 0; private time = 0; private slow = 0; private ratio = Math.min(2, window.devicePixelRatio || 1);
   private mode: Mode = 'heart'; private power = 6; private build!: Build; private awake = false; private inset = 170; private side = 0; private w = 1; private h = 1;
   private yaw = -0.45; private spin = 0; private yawGoal?: number; private view = { x: 0, y: 1, z: 0, d: 8, pitch: 0.09 }; private lean = 0.09; private zoom = 1; private shake = 0;
   private pointers = new Map<number, { x: number; y: number }>(); private pinch = 0; private moved = 0; private look: [number, number] = [0, 0];
@@ -54,8 +55,10 @@ export class Stage {
   // -------------------------------------------------------------- what is on the bench
 
   setBench(build: Build, awake: boolean, power: number) {
-    if (this.figure) this.scene.remove(this.figure.root); this.build = build; this.awake = awake; this.power = power; this.figure = new GolemFigure(structuredClone(build)); this.scene.add(this.figure.root); this.act = undefined; this.charge = 0; this.charging = false; this.dropRock(); this.heart();
+    this.awake = awake; this.power = power; this.raise(build); this.act = undefined; this.charge = 0; this.charging = false; this.dropRock(); this.heart();
   }
+  /** Puts this body on the bench in place of the last. */
+  private raise(build: Build, figure = figureOf(build)) { this.figure?.drop(); this.build = build; this.figure = figure; this.scene.add(figure.root); figure.root.rotation.y = this.yaw; }
   /** Who stands in the waiting hall, who is chosen, and whether to step up close to it. */
   setYard(guests: Resident[], chosen: string | undefined, near: boolean) { this.guests = guests; this.chosen = chosen; this.near = near; this.yard?.set(guests, chosen); }
   /** It falls apart where it stands. */
@@ -64,8 +67,8 @@ export class Stage {
   temper(id: string) { const guest = this.guests.find((item) => item.id === id); if (!guest || this.view2 !== 'yard') return; const at = slotAt(guest.slot); for (const y of [0.4, 0.9, 1.4]) this.spray(at.clone().add(new THREE.Vector3(0, y, 0.4)), 'iron', 10, 1.2, 1); for (let i = 0; i < 50; i += 1) this.mote(at.clone().add(new THREE.Vector3((Math.random() - 0.5) * 1.1, Math.random() * 1.7, 0.45)), i % 2 ? '#ffd08a' : '#6ff0d8', 1.4, 1.1); }
   /** Something about the golem on the bench changed: it is rebuilt around that. */
   sync(build: Build, awake: boolean, power: number) {
-    const changed = JSON.stringify(build) !== JSON.stringify(this.build); if (!changed && awake === this.awake) return; const before = this.build.parts.torso.mat; const mat = build.parts.torso.mat; this.build = build; this.power = power; if (!awake) { this.act = undefined; this.dropRock(); this.charge = 0; this.charging = false; } this.awake = awake;
-    if (changed) { this.figure.build = structuredClone(build); this.figure.shape(); if (before !== mat) { for (const y of [0.5, 1, 1.4]) this.spray(new THREE.Vector3(0, y, 0.45), mat, 14, 1.3); sound.place(mat); buzz(24); } } this.heart();
+    const changed = JSON.stringify(build) !== JSON.stringify(this.build); if (!changed && awake === this.awake) return; const before = this.build.parts.torso.mat; const mat = build.parts.torso.mat; const old = !this.build.form && !build.form; this.power = power; if (!awake) { this.act = undefined; this.dropRock(); this.charge = 0; this.charging = false; } this.awake = awake;
+    if (changed) { if (old && this.figure instanceof GolemFigure) { this.build = build; this.figure.build = structuredClone(build); this.figure.shape(); } else this.raise(build); if (before !== mat) { for (const y of [0.5, 1, 1.4]) this.spray(new THREE.Vector3(0, y, 0.45), mat, 14, 1.3); sound.place(mat); buzz(24); } } this.heart();
   }
   private heart() { const { glow } = this.build; this.figure.setHeart(glow?.color, this.awake ? 1 : 0.35); this.figure.setEyes(this.awake ? 1 : 0); if (!glow) this.figure.aura.uGlow.value.set('#6ff0d8'); this.room.circle.color.copy(this.figure.aura.uGlow.value); }
   setMode(mode: Mode) { this.mode = mode; if (mode === 'heart') this.yawGoal = 0; else this.dropOrb(); }
@@ -97,7 +100,7 @@ export class Stage {
   private mirrorFrame(dt: number) {
     const top = this.top + 44; // the keeper's name and strength sit under the strip
     const golem = this.away!.world.golems.find((g) => g.trip); const trail = this.trail!; if (golem) { trail.update(dt, this.time, this.away!.world, golem); if (trail.throb) sound.throb(trail.throb); if (trail.trod) { sound.thud(trail.trod * 0.35); this.spray(new THREE.Vector3(trail.x + trail.dir * 0.3, 0.06, 0.2), 'stone', 2 + Math.round(trail.trod * 4), 0.7); this.shake = this.calm ? 0 : Math.max(this.shake, trail.trod * 0.012); } } this.particles(dt); this.shake = Math.max(0, this.shake - dt * 0.12);
-    const usable = (this.h - this.inset - top) / this.h; const d = Math.max(3.9 / (SPAN * usable), 4.7 / (SPAN * ((this.w - this.side) / this.h))) * this.zoom; this.camD = this.camD ? damp(this.camD, d, 4, dt) : d; haze(trail.scene, this.camD, 4.5, 8.5); const aim = trail.gaze; this.camX = Math.abs(aim - this.camX) > 1.6 ? aim : damp(this.camX, aim, 3.4, dt); const s = this.shake;
+    const usable = (this.h - this.inset - top) / this.h; const { tall = 0, wide = 0 } = trail.figure ?? {}; const d = Math.max(Math.max(3.9, tall + 0.6) / (SPAN * usable), Math.max(4.7, wide + 2) / (SPAN * ((this.w - this.side) / this.h))) * this.zoom; this.camD = this.camD ? damp(this.camD, d, 4, dt) : d; haze(trail.scene, this.camD, 4.5, 8.5); const aim = trail.gaze; this.camX = Math.abs(aim - this.camX) > 1.6 ? aim : damp(this.camX, aim, 3.4, dt); const s = this.shake;
     this.camera.position.set(this.camX - 0.5 + (Math.random() - 0.5) * s, 2.5 + (Math.random() - 0.5) * s, this.camD); this.camera.lookAt(this.camX, 1.8, 0); this.camera.setViewOffset(this.w, this.h, this.side / 2, (this.inset - top) / 2, this.w, this.h); this.camera.updateProjectionMatrix(); this.renderer.render(trail.scene, this.camera);
   }
 
@@ -126,8 +129,10 @@ export class Stage {
 
   // -------------------------------------------------------------- waking
 
-  wake() { if (this.act || this.awake || !this.build.glow) return; this.charging = true; this.yawGoal = 0; }
+  /** Light gathers in the chest; when it bursts out, the body stands there that this heart grows. */
+  wake(build: Build) { if (this.act || this.awake || !this.build.glow) return; this.grown?.figure.drop(); this.grown = JSON.stringify(build) === JSON.stringify(this.build) ? undefined : { build, figure: figureOf(build) }; this.charging = true; this.yawGoal = 0; }
   private rise() {
+    const { grown } = this; this.grown = undefined; if (grown) { for (const y of [0.5, 1, 1.5]) this.spray(new THREE.Vector3(0, y, 0.4), grown.build.parts.torso.mat, 24, 1.7, 1.6); this.raise(grown.build, grown.figure); this.heart(); this.figure.root.updateMatrixWorld(true); this.figure.pose({ awake: 0, sag: 0.06, time: this.time }); }
     this.charging = false; this.charge = 0; sound.charge(0); sound.awaken(); buzz([30, 40, 60, 40, 140]); this.glowKick = 1; this.shake = this.calm ? 0 : 0.05; this.act = { name: 'wake', t: 0, cue: 0 }; const at = this.figure.aura.uHeart.value; for (let i = 0; i < 90; i += 1) this.mote(at, this.build.glow!.color, 2.4, 1.6);
   }
 
@@ -171,7 +176,7 @@ export class Stage {
       if (a.t > 1.5 && a.cue === 0) { a.cue = 1; this.awake = true; this.hooks.woke(); }
       // Prove the arms: a boulder drops in front of it, and how many blows it takes says how strong it is.
       const { power } = this; const need = power >= 10 ? 1 : power >= 6 ? 2 : 3; const period = 0.85;
-      if (a.t > 2.1 && a.cue === 1) { a.cue = 2; this.rock = new THREE.Mesh(hewn({ w: 0.62, h: 0.52, d: 0.52, seed: 200 + Math.floor(Math.random() * 40) }, 'stone', 8), oreMaterial('stone')); this.rock.castShadow = true; this.rock.position.set(0.36 * this.build.parts.torso.girth + 0.1, 3.4, 0.98); this.rockV = 0; this.scene.add(this.rock); }
+      if (a.t > 2.1 && a.cue === 1) { a.cue = 2; this.rock = new THREE.Mesh(hewn({ w: 0.62, h: 0.52, d: 0.52, seed: 200 + Math.floor(Math.random() * 40) }, 'stone', 8), oreMaterial('stone')); this.rock.castShadow = true; this.rock.position.set(this.figure.strike[0], Math.max(3.4, this.figure.tall + 1), this.figure.strike[1]); this.rockV = 0; this.scene.add(this.rock); }
       if (this.rock && a.cue === 2) { this.rockV += 11 * dt; this.rock.position.y -= this.rockV * dt; if (this.rock.position.y < 0.25) { this.rock.position.y = 0.25; a.cue = 3; a.hit = a.t + 0.45; a.strikes = 0; sound.thud(); buzz(30); this.shake = this.calm ? 0 : 0.03; } }
       if (a.cue === 3 && a.hit !== undefined) {
         const f = (a.t - a.hit) / period; if (f >= 0 && this.rock) { const n = Math.floor(f); const within = f - n; const swing = within < 0.55 ? 1 - within / 0.55 : within < 0.68 ? (within - 0.55) / 0.13 : 1; if (within > 0.66 && a.strikes === n) { a.strikes = n + 1; const last = a.strikes >= need; this.spray(this.rock.position, 'stone', last ? 40 : 12, last ? 2.4 : 1.5, last ? 2.2 : 1.2); this.shake = this.calm ? 0 : 0.04; if (last) { sound.shatter(); buzz([40, 20, 60]); this.dropRock(); } else { sound.thud(0.7); sound.work('stone', false); buzz(25); this.rock.scale.multiplyScalar(0.9); this.rock.rotation.y += 0.3; } } return { awake: 1, swing }; }
@@ -218,7 +223,7 @@ export class Stage {
   }
   private cameraWork(dt: number) {
     // On a short screen little is left above the controls: the air around the golem goes first, never the golem.
-    const usable = Math.max(0.12, (this.h - this.inset - this.top) / this.h); const air = Math.min(1, Math.max(0, (usable * this.h - 120) / 140)); const aspect = (this.w - this.side) / this.h; const tall = this.figure.height + 0.42 * this.build.parts.head.length; const fit = (height: number, width: number) => Math.max(height / (SPAN * usable), width / (SPAN * aspect)); const goal = { x: 0, y: tall * 0.5 - 0.02, z: 0, d: fit(tall * (1 + 0.85 * air) + 0.1, 3.8 + (this.build.parts.arms.girth - 1) * 0.5), pitch: this.lean };
+    const usable = Math.max(0.12, (this.h - this.inset - this.top) / this.h); const air = Math.min(1, Math.max(0, (usable * this.h - 120) / 140)); const aspect = (this.w - this.side) / this.h; const { tall, wide } = this.figure; const fit = (height: number, width: number) => Math.max(height / (SPAN * usable), width / (SPAN * aspect)); const goal = { x: 0, y: tall * 0.5 - 0.02, z: 0, d: fit(tall * (1 + 0.85 * air) + 0.1, 1.8 + wide), pitch: this.lean };
     if (this.mode === 'heart' && !this.act && !this.charging) Object.assign(goal, { y: tall * 0.44 - 0.12, z: 0.7, d: fit(tall + (usable * this.h > 280 ? 1.95 : 0.55 + 0.5 * air), 3.2), pitch: 0.26 });
     else if (this.charge > 0.01 || this.act?.name === 'wake') { goal.d *= 0.9; goal.pitch = -0.02; if (this.act && this.act.cue >= 2) { goal.d *= 1.08; goal.z = 0.3; goal.pitch = 0.1; } }
     const v = this.view; const rate = 4; v.x = damp(v.x, goal.x, rate, dt); v.y = damp(v.y, goal.y, rate, dt); v.z = damp(v.z, goal.z, rate, dt); v.d = damp(v.d, goal.d * this.zoom, rate, dt); v.pitch = damp(v.pitch, goal.pitch, rate, dt); this.shake = Math.max(0, this.shake - dt * 0.12);

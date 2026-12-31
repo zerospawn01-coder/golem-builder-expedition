@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import './workshop.css';
 import { surfaceOf } from './golem3d';
-import { BENT_NAME, BODIES, BODY_NAME, BOOSTS, BOOST_NAME, ELEMENTS, ELEMENT_COLOR, ELEMENT_NAME, FIRST_ID, FIRST_NAME, MAX_GAINS, RUNES, RUNE_NAME, abilityOf, bentOf, callName, fullOf, gainOf, giftName, golemName, heartName, hueOf, kindName, levelName, looksOf, marksOf, type Boost, type Element, type Golem, type Heart, type Mat, type Plan, type Tale as Past } from './model';
+import { BENT_NAME, BODIES, BODY_NAME, BOOSTS, BOOST_NAME, ELEMENTS, ELEMENT_COLOR, ELEMENT_NAME, FIRST_ID, FIRST_NAME, MAX_GAINS, RUNES, RUNE_NAME, abilityOf, bentOf, callName, fullOf, gainOf, giftName, golemName, heartName, hueOf, kindName, levelName, looksOf, marksOf, shapeOf, statsFor, type Boost, type Element, type Golem, type Heart, type Mat, type Plan, type Tale as Past } from './model';
+import { formNames, shaped, type Form } from './form';
 import { TRAITS as GIFTS } from '../../data/gameData';
 import type { TraitType } from '../../types';
 import { FOES, LAYERS, ORE_NAME, capacityOf, statsOf, weightOf, type Layer, type Ore, type SimEvent } from '../live-expedition-v0/sim';
@@ -28,7 +29,7 @@ const tint = (color: string) => ({ '--c': color } as React.CSSProperties);
 /** The finished body this golem or plan stands in, if there is one: it brings its build and what was worked into it. */
 const vesselOf = (shop: Shop, plan: Plan & Partial<Golem> & { of?: string }): Partial<Golem> | undefined => { if (!plan.of) return plan; const own = golemOf(shop, plan.of); return own?.body === plan.body ? own : undefined; };
 const buildOf = (shop: Shop, plan: Plan) => { const own = vesselOf(shop, plan); return looksOf(plan.body, plan.rune, heartOf(shop, plan), own?.gains, own?.cast); };
-const statsIn = (shop: Shop, plan: Plan) => abilityOf(plan.body, plan.rune, heartOf(shop, plan), vesselOf(shop, plan)?.gains);
+const statsIn = (shop: Shop, plan: Plan) => abilityOf(plan.body, plan.rune, heartOf(shop, plan), vesselOf(shop, plan)?.gains, shapeOf(heartOf(shop, plan), vesselOf(shop, plan)?.cast));
 /** What the bench shows: the golem that has just woken, or the plan. */
 const onWheel = (shop: Shop): Plan => golemOf(shop, shop.fresh) ?? shop.plan;
 const layerOf = (x: number): Layer => (x < LAYERS[2].from ? 1 : x < LAYERS[3].from ? 2 : 3);
@@ -58,6 +59,8 @@ const Tale: React.FC<{ of: Life; gifts?: TraitType[] }> = ({ of: { name, heart, 
   {!!tale?.log.length && <ol>{tale.log.slice(0, 3).map((trip, i) => <li key={i}><span>{SITES[trip.place as PlaceId].name}　{LAYERS[trip.layer].name}</span><b>{trip.haul}個</b><b>{trip.fn}%</b></li>)}</ol>}
   {body && <p className="ws-who ws-body"><span>{state === 'here' ? '今の体' : '失った体'}</span><b>{BODY_NAME[body]}・{RUNE_NAME[rune!]}ルーン</b>{gifts.map((gift) => <em key={gift}>{giftName(gift)}</em>)}{gains?.map((gain, i) => <em key={i} data-gain>{BOOST_NAME[gain.kind]}{gain.kind === 'adapt' ? `：${SITES[gain.place as PlaceId].name}` : `＋${gain.by}`}</em>)}</p>}
 </div>; };
+/** The body its heart grew: what stands out about it, and what that really gives and takes. */
+const Frame: React.FC<{ of: Plan; form?: Form; heart?: Heart }> = ({ of: { body, rune }, form, heart }) => { if (!form) return null; const from = statsFor(body, rune, heart); const to = shaped(from, form); return <p className="ws-who ws-body ws-frame"><b>{formNames(form).join('・') || '均整のとれた体'}</b><span>{([['力', 'power'], ['守', 'armor'], ['速', 'mobility'], ['荷', 'work']] as const).map(([name, key]) => to[key] !== from[key] && <em key={key} data-less={to[key] < from[key] || undefined}>{name}{to[key] > from[key] ? '＋' : '−'}{Math.abs(to[key] - from[key])}</em>)}</span></p>; };
 /** A line that only ever breaks after a sentence or a clause, so that no word is left hanging. */
 const Line: React.FC<{ text: string }> = ({ text }) => <>{text.split(/(?<=。)/).map((sentence, i) => <span key={i} className="ws-unit">{sentence.split(/(?<=、)/).map((clause, k) => <span key={k} className="ws-unit">{clause}</span>)}</span>)}</>;
 const Doc: React.FC<{ id: DocId }> = ({ id }) => <div className="ws-doc"><strong>{DOCS[id].title}</strong>{DOCS[id].lines.map((line) => <p key={line}><Line text={line} /></p>)}</div>;
@@ -129,7 +132,7 @@ const Room: React.FC<{ onRestart: () => void; onReturn: () => void }> = ({ onRes
   const look = (item: Heart) => { sound.tap(); setSure(false); const same = pick === item.id; setPick(same ? undefined : item.id); stageRef.current?.show(same ? undefined : item); };
   const fit = (item: Heart) => { if (busy) return; setMode('build'); setPick(undefined); setWanted(undefined); stageRef.current?.setMode('build'); setBusy(true); stageRef.current?.seat(item, () => { setBusy(false); commit(mount(learn(shopRef.current, 'mount'), item.id)); }); };
   const smash = (item: Heart) => { if (storied(item) && !sure) { sound.tap(); setSure(true); return; } setSure(false); sound.shatter(); setPick(undefined); stageRef.current?.show(undefined); commit(breakUp(shopRef.current, item.id)); };
-  const wake = () => { sound.wake(); setBusy(true); stageRef.current?.wake(); };
+  const wake = () => { sound.wake(); setBusy(true); const next = awaken(shopRef.current); stageRef.current?.wake(buildOf(next, onWheel(next))); };
   const fix = (item: Golem) => { sound.wake(); sound.place(item.body); setNow(Date.now()); commit(mend(learn(shopRef.current, 'mend'), item.id, Date.now())); };
   const alter = (item: Golem) => { sound.tap(); setNews([]); setDrawings(false); setWanted(undefined); commit(rebuild(shopRef.current, item.id)); setMode('build'); stageRef.current?.setMode('build'); };
   const undo = (item: Golem) => { if (!sure) { sound.tap(); setSure(true); return; } setSure(false); setMode('yard'); sound.shatter(); stageRef.current?.crumble(item.id); commit(takeApart(shopRef.current, item.id)); };
@@ -161,11 +164,12 @@ const Room: React.FC<{ onRestart: () => void; onReturn: () => void }> = ({ onRes
     <div className="ws-title"><strong className="ws-name">{golemName(wheel, heart)}</strong>{heart && <button type="button" data-hint={((!knows('name') || heart.first) && !heart.name) || undefined} onClick={() => { sound.tap(); setNaming({ id: heart.id, text: heart.name ?? '' }); }}>名付ける</button>}</div>
     {heart?.first && !heart.tale && <p className="ws-news"><b>最初の足音が、もう一度響く</b><small>師の遺言は、果たされた</small></p>}
     {heart && <div className="ws-title"><p className="ws-gist">{gist(heart)}</p><button type="button" disabled={heart.first || !!designOf(shop, wheel) || shop.designs.length >= MAX_DESIGNS} onClick={() => keep(wheel)}>{designOf(shop, wheel) ? '設計あり' : '設計を残す'}</button></div>}
+    <Frame of={wheel} form={shapeOf(heart, (wheel as Partial<Golem>).cast)} heart={heart} />
     {news.map((id) => <p key={id} className="ws-news">{told(shop, id).length ? <><b>{placeName(shop, id)}</b>への道が開いた</> : <>地図に、<b>{placeName(shop, id)}</b>が浮かんだ</>}<small>「{giftName(SITES[id].key!)}」を宿した体だけが入れる</small></p>)}
   </>;
   const buildPanel = <>
     {plan.of && <div className="ws-title"><p className="ws-shift"><strong>組み替え中</strong>{heart && (shifts.length ? shifts.map(([name, from, to]) => <b key={name} data-less={to < from || undefined}>{name} {from}→{to}</b>) : <span>能力は同じ</span>)}</p><button type="button" onClick={() => { sound.tap(); setChosen(plan.of); commit(clearPlan(shopRef.current)); setMode('yard'); }}>やめる</button></div>}
-    {shiftNote && <p className="ws-ask ws-part">{shiftNote}</p>}
+    {shiftNote ? <p className="ws-ask ws-part">{shiftNote}</p> : heart?.form && !heart.shown && !(old && !newBody) && <p className="ws-ask ws-part">どんな体が育つかは、目覚めるまで分からない</p>}
     {stockTray}
     {shop.hearts.length ? shelf((item) => { if (item.id === plan.heart) { sound.tap(); commit(mount(shopRef.current, undefined)); } else fit(item); }, plan.heart) : <p className="ws-empty">心臓がまだない</p>}
     <div className="ws-title"><p className="ws-cost">{wanted && !plan.heart && <b data-short>{ELEMENT_NAME[wanted]}の心臓{spare(shop, wanted).length ? 'を選ぶ' : 'がない'}</b>}{cost.body + cost.rune > 0 && <span>{cost.body > 0 && <b data-short={lack === 'body' || undefined}>{BODY_NAME[plan.body]} {cost.body}</b>}{cost.rune > 0 && <b data-short={shop.runes[plan.rune] < 1 || undefined}>{RUNE_NAME[plan.rune]}ルーン 1</b>}を使う</span>}{gifts.map((gift) => <em key={gift}>{giftName(gift)}{opens([gift]).filter((id) => shop.reached.includes(id)).map((id) => `：${SITES[id].name}へ`)}</em>)}</p><button type="button" disabled={busy} onClick={() => { sound.tap(); setDropping(undefined); setDrawings(true); }}>設計</button></div>
@@ -192,6 +196,7 @@ const Room: React.FC<{ onRestart: () => void; onReturn: () => void }> = ({ onRes
   const talePanel = golem && <>
     <div className="ws-title"><strong className="ws-name">{golemName(golem, inner)}</strong>{inner && <button type="button" data-hint={(!knows('name') && !inner.name) || undefined} onClick={() => { sound.tap(); setNaming({ id: inner.id, text: inner.name ?? '' }); }}>名付ける</button>}</div>
     {inner ? <Tale of={livesOf(shop).find((life) => life.id === inner.id)!} gifts={golemGifts} /> : <p className="ws-ask">心臓の無い、空の体{taken ? `。強化 ${taken}/${MAX_GAINS}` : ''}</p>}
+    <Frame of={golem} form={golem.cast?.form} heart={inner} />
     <div className="ws-works ws-works--two"><button type="button" disabled={!inner || inner.first || !!designOf(shop, golem) || shop.designs.length >= MAX_DESIGNS} onClick={() => keep(golem)}>設計を残す<small>{inner?.first ? 'この心臓は二度と作れない' : designOf(shop, golem) ? '残してある' : '同じ形をまた作れる'}</small></button><button type="button" data-sure={sure || undefined} onClick={() => undo(golem)}>{sure ? '本当に解体する？' : '解体'}<small>{sure && taken ? '強化は体と共に消える' : `${BODY_NAME[golem.body]} +${BODY_BACK}${inner ? '・心臓は残る' : ''}`}</small></button></div>
   </>;
   const gifted = Object.keys(GIFTS) as TraitType[]; const known = leaf && shop.seen.includes(leaf as TraitType); const everyone = book === 'tales' ? livesOf(shop) : []; const page = everyone.find((life) => life.id === leaf); const docs = DOC_IDS.filter((id) => id === 'will' || shop.found.includes(id)); const unread = docs.some((id) => !knows(`read:${id}`));

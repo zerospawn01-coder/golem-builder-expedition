@@ -8,7 +8,7 @@
  */
 import type { RuneType, TraitType } from '../../types';
 import { FOES, SEALS, STEP, advance, createWorld, layerAt, recall as callBack, type Foe, type FoeKind, type Layer, type Report, type SimEvent, type World, type Wreck } from '../live-expedition-v0/sim';
-import { BODIES, BODY_NAME, ELEMENTS, ELEMENT_NAME, FIRST_ID, MAX_GAINS, RUNES, callName, castOf, dice, firstHeart, forgeHeart, fullOf, gainOf, giftsOf, golemName, madeOf, type Boost, type Element, type Gain, type Golem, type Heart, type Mat, type Plan, type Tale } from './model';
+import { BODIES, BODY_NAME, ELEMENTS, ELEMENT_NAME, FIRST_ID, MAX_GAINS, RUNES, callName, castOf, dice, firstHeart, forgeHeart, fullOf, gainOf, giftsOf, golemName, madeOf, quicken, shapeOf, type Boost, type Element, type Gain, type Golem, type Heart, type Mat, type Plan, type Tale } from './model';
 import { RECORDS, legendTitle, legendsOf } from './lore';
 import { PLACES, ROOM, SITES, type PlaceId } from './places';
 
@@ -92,9 +92,11 @@ function never(shop: Shop): Shop {
 
 // ---------------------------------------------------------------- hearts
 
+/** The shapes of the hearts made last. */
+const lately = (hearts: Heart[]) => hearts.flatMap((heart) => heart.form ?? []).slice(-5);
 export const canForge = (shop: Shop, element: Element) => shop.cores[element] >= HEART_COST && shop.hearts.length < MAX_HEARTS;
 export function forge(shop: Shop, element: Element, seed: number): Shop {
-  if (!canForge(shop, element)) return shop; const serial = shop.serials[element] + 1; const heart = forgeHeart({ [element]: 1 }, seed, `h${shop.nextId}`, serial);
+  if (!canForge(shop, element)) return shop; const serial = shop.serials[element] + 1; const heart = quicken(forgeHeart({ [element]: 1 }, seed, `h${shop.nextId}`, serial), lately(shop.hearts));
   return { ...shop, nextId: shop.nextId + 1, serials: { ...shop.serials, [element]: serial }, cores: { ...shop.cores, [element]: shop.cores[element] - HEART_COST }, hearts: [...shop.hearts, heart] };
 }
 /** A heart that has been someone. */
@@ -128,9 +130,10 @@ export function lacks(shop: Shop): Lack | undefined {
 /** The heart wakes in the planned body. A golem with a new ability brings the place it opens into view. */
 export function awaken(shop: Shop): Shop {
   if (shop.fresh || lacks(shop)) return shop; const { plan } = shop; const cost = bill(shop); const own = vesselOf(shop); const id = own?.id ?? `g${shop.nextId}`; const gifts = giftsIn(shop, plan);
-  const golem: Golem = own ? { ...own, rune: plan.rune, heart: plan.heart, cast: own.cast ?? castOf(heartOf(shop, plan)!) } : { id, body: plan.body, rune: plan.rune, heart: plan.heart, fn: 100, cast: castOf(heartOf(shop, plan)!) };
+  const { form: _, ...plain } = castOf(heartOf(shop, plan)!); const golem: Golem = own ? { ...own, rune: plan.rune, heart: plan.heart, cast: own.cast ?? plain } : { id, body: plan.body, rune: plan.rune, heart: plan.heart, fn: 100, cast: castOf(heartOf(shop, plan)!) };
   const rest = shop.golems.map((item) => (item.id !== id && item.heart === plan.heart ? emptied(item) : item));
-  return { ...shop, nextId: own ? shop.nextId : shop.nextId + 1, stock: { ...shop.stock, [plan.body]: shop.stock[plan.body] - cost.body }, runes: { ...shop.runes, [plan.rune]: shop.runes[plan.rune] - cost.rune }, golems: own ? rest.map((item) => (item.id === id ? golem : item)) : [...rest, golem], fresh: id, seen: [...new Set([...shop.seen, ...gifts])], plan: { body: plan.body, rune: plan.rune }, places: PLACES.filter((place) => shop.places.includes(place) || gifts.includes(SITES[place].key!)) };
+  // A new body is grown by the heart that wakes in it, and from then on its shape is known.
+  return { ...shop, hearts: own ? shop.hearts : shop.hearts.map((heart) => (heart.id === plan.heart && heart.form ? { ...heart, shown: true as const } : heart)), nextId: own ? shop.nextId : shop.nextId + 1, stock: { ...shop.stock, [plan.body]: shop.stock[plan.body] - cost.body }, runes: { ...shop.runes, [plan.rune]: shop.runes[plan.rune] - cost.rune }, golems: own ? rest.map((item) => (item.id === id ? golem : item)) : [...rest, golem], fresh: id, seen: [...new Set([...shop.seen, ...gifts])], plan: { body: plan.body, rune: plan.rune }, places: PLACES.filter((place) => shop.places.includes(place) || gifts.includes(SITES[place].key!)) };
 }
 const emptied = ({ heart: _, ...body }: Golem): Golem => body;
 /** The golem on the wheel walks over to the waiting hall, and the bench is free. */
@@ -235,7 +238,7 @@ export function barred(shop: Shop, id: string | undefined): Bar | undefined {
 export function send(shop: Shop, id: string, now: number): Shop {
   if (barred(shop, id)) return shop; const golem = golemOf(shop, id)!; const heart = heartOf(shop, golem)!; const { place, layer, keep } = shop.orders; const spot = shop.spots[place];
   const world: World = { ...createWorld(now % 1000003), stock: { wood: 0, stone: 0, iron: 0, crystal: 0 }, rubble: spot.rubble, wrecks: [...structuredClone(spot.wrecks), ...sleeperAt(shop, place, layer)], trips: 1, foes: foesAt(shop, place), relics: relicsAt(shop, place, layer), golems: [{
-    id, body: golem.body, core: heart.element, rune: golem.rune, fn: golem.fn, heart: heart.id, orders: { layer, load: 1, keep: layer === 1 ? 0 : keep }, made: madeOf(golem.body, golem.rune, heart, golem.gains, place),
+    id, body: golem.body, core: heart.element, rune: golem.rune, fn: golem.fn, heart: heart.id, orders: { layer, load: 1, keep: layer === 1 ? 0 : keep }, made: madeOf(golem.body, golem.rune, heart, golem.gains, place, shapeOf(heart, golem.cast)),
     trip: { x: 0, dir: 1, mode: 'walk', modeTime: 0, time: 0, strain: 0, cargo: [], dug: {}, work: 0, rockTimer: 2.5, toll: { kneel: 0, kneelHits: 0, rock: 0, rockHits: 0, wear: 0 } },
   }] };
   return { ...toHall(shop), trips: shop.trips + 1, report: undefined, reached: shop.reached.includes(place) ? shop.reached : [...shop.reached, place], plan: shop.plan.of === id ? { body: golem.body, rune: golem.rune } : shop.plan.heart === heart.id ? { ...shop.plan, heart: undefined } : shop.plan, away: { id, place, world, at: now } };
@@ -285,9 +288,11 @@ export function loadShop(store: Store | undefined = browserStore()): Shop {
     if ((saved.v !== 3 && saved.v !== 4) || !Array.isArray(saved.hearts) || !Array.isArray(saved.golems) || !saved.golems.every((golem) => BODIES.includes(golem.body)) || !BODIES.includes(saved.plan?.body) || !saved.spots?.region_quarry) return createShop();
     // Places that were added since are filled in, and golems that can already enter them bring them into view.
     const base = createShop(); const filled = { ...base, ...saved, spots: { ...base.spots, ...saved.spots } }; const shop = saved.v === 3 ? fromV3(filled as unknown as V3) : { ...filled, v: 4 as const }; const gifts = shop.golems.flatMap((golem) => giftsIn(shop, golem));
+    // Hearts that never woke learn what body they will grow. Golems that stand already stay as they are, and so do their hearts.
+    const hearts = shop.hearts.reduce<Heart[]>((done, heart) => [...done, heart.form || heart.first || heart.tale || heart.runs || heart.name || shop.golems.some((golem) => golem.heart === heart.id) ? heart : quicken(heart, lately(done))], []);
     const places = PLACES.filter((id) => shop.places.includes(id) || openFrom(id, shop.seals) || gifts.includes(SITES[id].key!));
     // Before there was a map every open place was known by name: whoever could go there keeps it so.
-    return { ...shop, places, reached: Array.isArray(saved.reached) ? places.filter((id) => saved.reached.includes(id)) : places, seen: [...new Set([...shop.seen, ...gifts, ...places.flatMap((id) => SITES[id].key ?? [])])] };
+    return { ...shop, hearts, places, reached: Array.isArray(saved.reached) ? places.filter((id) => saved.reached.includes(id)) : places, seen: [...new Set([...shop.seen, ...gifts, ...places.flatMap((id) => SITES[id].key ?? [])])] };
   } catch { return createShop(); }
 }
 type OldGone = Omit<Gone, 'broken'> & { body: Mat; rune: RuneType };

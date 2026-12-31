@@ -10,6 +10,7 @@
  */
 import { TRAITS as GIFTS, calculateGolemStats, getGolemTraits } from '../../data/gameData';
 import type { BodyType, CoreType, GolemStats, RuneType, TraitType } from '../../types';
+import { formOf, shaped, type Form } from './form';
 import type { Made } from '../live-expedition-v0/sim';
 import { FIGURE } from './sigil';
 
@@ -47,6 +48,7 @@ export interface Heart {
   id: string; serial: number; element: Element; recipe: Recipe; seed: number;
   /** 0–100 */ output: number; /** 0–100 */ stability: number;
   trait: Trait; /** Every heart made in the workshop has one. */ flaw?: Flaw;
+  /** The body it grows, wherever it wakes. Hearts from before this was so have none, and keep to the old frame. */ form?: Form; /** Its body has been seen: before that nobody knows. */ shown?: true;
   /** The heart of the first golem that ever walked. */ first?: true;
   /** Expeditions it has come back from. */ runs: number;
   /** Given by the player. Without one it goes by its make and number. */ name?: string; tale?: Tale;
@@ -77,6 +79,8 @@ export function oddsOf(temper: number, _recipe: Recipe) {
 const CLASH: Partial<Record<Trait, Flaw>> = { surge: 'dull', steady: 'overheat' };
 export const mainOf = (recipe: Recipe) => (Object.entries(recipe) as Array<[Element, number]>).sort((a, b) => b[1] - a[1])[0][0];
 
+/** A heart that has never woken learns what body it will grow. */
+export const quicken = (heart: Heart, before: readonly Form[] = []): Heart => ({ ...heart, form: formOf(heart, before) });
 export function forgeHeart(recipe: Recipe, seed: number, id: string, serial: number): Heart {
   const roll = dice(seed); roll(); const temper = roll(); const swing = () => (roll() + roll() - 1) * 13; const level = (value: number) => Math.round(Math.max(8, Math.min(98, value)));
   const { traits, flaws } = oddsOf(temper, recipe); const trait = draw(traits, roll()); const clash = CLASH[trait]; if (clash) delete (flaws as Partial<Record<Flaw, number>>)[clash];
@@ -143,17 +147,19 @@ export interface Golem extends Plan {
 /** The canonical abilities that appear when body, heart and rune come together. They decide where it can go. */
 export const giftsOf = (plan: Plan, heart?: Heart): TraitType[] => (!heart ? [] : heart.first ? [...new Set(ELEMENTS.flatMap((element) => getGolemTraits(plan.body, element, plan.rune)))] : getGolemTraits(plan.body, heart.element, plan.rune));
 export const giftName = (gift: TraitType) => GIFTS[gift].name;
+/** The shape a plan would stand in, as far as anyone knows: that of the finished body, or the one its heart has already shown. */
+export const shapeOf = (heart: Heart | undefined, cast?: Cast): Form | undefined => (cast ? cast.form : heart?.shown ? heart.form : undefined);
 export function statsFor(body: Mat, rune: RuneType, heart?: Heart): GolemStats {
   if (!heart) { const { power, armor, mobility, work } = calculateGolemStats(body, 'fire', rune); return { power: power - 4, armor, mobility, work }; }
   const base = calculateGolemStats(body, heart.element, rune); return { ...base, power: Math.max(1, base.power + Math.round((heart.output - 50) / 9)) };
 }
-/** The same with what the golem has been strengthened by. */
-export function abilityOf(body: Mat, rune: RuneType, heart: Heart | undefined, gains?: Gain[]): GolemStats { const base = statsFor(body, rune, heart); return { ...base, work: base.work + sumOf(gains, 'load'), mobility: base.mobility + sumOf(gains, 'pace') }; }
+/** The same in the shape it has, and with what the golem has been strengthened by. */
+export function abilityOf(body: Mat, rune: RuneType, heart: Heart | undefined, gains?: Gain[], form?: Form): GolemStats { const base = shaped(statsFor(body, rune, heart), form); return { ...base, work: base.work + sumOf(gains, 'load'), mobility: base.mobility + sumOf(gains, 'pace') }; }
 /** Everything the expedition needs to know about how this heart behaves at work. */
-export function madeOf(body: Mat, rune: RuneType, heart: Heart, gains?: Gain[], place?: string): Made {
+export function madeOf(body: Mat, rune: RuneType, heart: Heart, gains?: Gain[], place?: string, form?: Form): Made {
   const used = gains?.find((gain) => gain.kind === 'adapt' && gain.place === place)?.by;
   return {
-    stats: abilityOf(body, rune, heart, gains), ...(gains?.length ? { full: fullOf({ gains }) } : {}), ...(used ? { adapt: used / 100 } : {}),
+    stats: abilityOf(body, rune, heart, gains, form), ...(gains?.length ? { full: fullOf({ gains }) } : {}), ...(used ? { adapt: used / 100 } : {}),
     wear: (1.45 - 0.9 * (heart.stability / 100)) * (heart.trait === 'steady' ? 0.5 : 1),
     poise: 1.05 - 0.75 * (heart.stability / 100),
     shock: heart.flaw === 'brittle' ? 1.7 : 1, burst: heart.flaw === 'dull' ? 0.65 : 1, drag: heart.flaw === 'drag' ? 0.4 : 0,
@@ -164,15 +170,15 @@ export function madeOf(body: Mat, rune: RuneType, heart: Heart, gains?: Gain[], 
 }
 export const kindName = (golem: Plan, heart?: Heart) => (heart?.first ? FIRST_NAME : heart ? `${ELEMENT_NAME[heart.element]}の${BODY_NAME[golem.body]}人形 ${String(heart.serial).padStart(3, '0')}` : `${BODY_NAME[golem.body]}の体`);
 export const golemName = (golem: Plan, heart?: Heart) => heart?.name ?? kindName(golem, heart);
-export type Cast = Pick<Heart, 'element' | 'output' | 'stability' | 'seed'>;
-export const castOf = ({ element, output, stability, seed }: Heart): Cast => ({ element, output, stability, seed });
+export type Cast = Pick<Heart, 'element' | 'output' | 'stability' | 'seed' | 'form'>;
+export const castOf = ({ element, output, stability, seed, form }: Heart): Cast => ({ element, output, stability, seed, ...(form ? { form } : {}) });
 
 // ---------------------------------------------------------------- what it ends up looking like
 
 /** Lines cut into one block: [face, x, y, x, y, …] in that face's 0–1 coordinates. */
 export interface Carving { mesh: string; score: number; strokes: number[][] }
 export interface PartSpec { mat: Mat; girth: number; length: number; carving?: Carving }
-export interface Build { parts: Record<Part, PartSpec>; glow?: { element: Element; color: string; /** 0–1 */ flicker: number; embers: boolean }; /** Brass and light added by strengthening. */ marks?: Boost[] }
+export interface Build { parts: Record<Part, PartSpec>; glow?: { element: Element; color: string; /** 0–1 */ flicker: number; embers: boolean }; /** Brass and light added by strengthening. */ marks?: Boost[]; /** A body grown from its heart, in place of the old frame. */ form?: Form; /** What the heart inside adds to such a body, and what it does to it. */ sign?: { gift: Trait; flaw?: Flaw } }
 
 const FRAME: Record<Mat, Record<Part, [number, number]>> = {
   stone: { head: [1, 1], torso: [1.04, 1], arms: [1, 1], legs: [1.02, 0.96] },
@@ -187,7 +193,7 @@ const RUNE_SPOT: Record<RuneType, { part: Part; mesh: string }> = { attack: { pa
 
 /** The build comes from the body, the light in it from the heart. */
 export function looksOf(body: Mat, rune: RuneType, heart?: Heart, gains?: Gain[], cast: Cast | undefined = heart): Build {
-  const marks = gains?.length ? { marks: gains.map((gain) => gain.kind) } : {};
+  const form = shapeOf(heart, cast === heart ? undefined : cast); const marks = { ...(gains?.length ? { marks: gains.map((gain) => gain.kind) } : {}), ...(form ? { form, ...(heart ? { sign: { gift: heart.trait, ...(heart.flaw ? { flaw: heart.flaw } : {}) } } : {}) } : {}) };
   const fierce = cast ? (cast.output - 50) / 50 : -0.1; const calm = cast ? (cast.stability - 50) / 50 : 0; const chance = dice((cast?.seed ?? 1) + 99); const odd = () => (cast ? (chance() - 0.5) * 0.12 : 0);
   const heartShape: Record<Part, [number, number]> = { head: [-0.1 * fierce, 0.08 * fierce], torso: [0.16 * fierce, 0.08 * calm], arms: [0.42 * fierce, 0.08 * fierce], legs: [0.3 * calm, -0.1 * calm] };
   const part = (id: Part): PartSpec => { const lean = (cast && LEAN[cast.element][id]) ?? [0, 0]; const size = (i: 0 | 1) => Math.max(0.6, Math.min(1.55, FRAME[body][id][i] + heartShape[id][i] + lean[i] + odd())); return { mat: body, girth: size(0), length: size(1) }; };

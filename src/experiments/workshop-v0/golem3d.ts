@@ -202,41 +202,68 @@ export interface Pose { /** Leaning into something heavy without giving way, 0â€
 }
 interface Limb { root: THREE.Group; mid: THREE.Group; end: THREE.Group }
 
-export class GolemFigure {
+/** What every golem on screen can do, whichever way its body is built. */
+export abstract class Figure {
   readonly root = new THREE.Group();
   readonly aura = makeAura();
-  readonly blocks = new Map<BlockName, THREE.Mesh>();
-  readonly surfaces = new Map<BlockName, CarvedSurface>();
   /** Everything the finger can touch. */
   readonly touch: THREE.Mesh[] = [];
   readonly heart = new THREE.Group();
   readonly orb: THREE.Mesh;
   readonly heartHalo = halo('#ffffff', 0.9);
   readonly heartLight = new THREE.PointLight('#ffffff', 0, 3.2, 1.8);
-  private body = new THREE.Group(); private headPivot = new THREE.Group(); private eyes: THREE.MeshBasicMaterial; private eyeHalo = halo('#ffffff', 0.3);
+  readonly pack = new THREE.Group();
+  protected body = new THREE.Group(); protected headPivot = new THREE.Group(); protected eyes = new THREE.MeshBasicMaterial({ color: '#000' }); protected eyeHalo = halo('#ffffff', 0.3);
+
+  constructor(public build: Build, protected shadows = true) {
+    this.orb = new THREE.Mesh(new THREE.IcosahedronGeometry(1, 5), coreMaterial()); this.root.add(this.body); this.body.add(this.headPivot);
+    this.heart.add(this.orb, this.heartHalo, this.heartLight); this.orb.visible = this.heartHalo.visible = false; this.body.add(this.heart, this.pack); this.pack.visible = false;
+  }
+  abstract pose(p: Pose): void;
+  /** From the ground to the top of the head, and from side to side. */ abstract readonly tall: number; abstract readonly wide: number;
+  /** How long its legs are, against ordinary ones. */ abstract readonly leg: number;
+  /** Where its blow lands, to the side and ahead. */ abstract readonly strike: [number, number];
+  /** Where a load of this height and depth rests on its back. */ protected abstract crate(h: number, d: number): { w: number; y: number; z: number };
+
+  protected mesh(geometry: THREE.BufferGeometry, material: THREE.Material, parent: THREE.Object3D, block?: BlockName) {
+    const mesh = new THREE.Mesh(geometry, material); mesh.castShadow = mesh.receiveShadow = this.shadows; parent.add(mesh); mesh.userData.block = block; if (block) this.touch.push(mesh); return mesh;
+  }
+  /** Takes it off the scene and gives back what was made for this one alone. */
+  drop() { this.root.removeFromParent(); this.root.traverse((o) => { if (!(o instanceof THREE.Mesh)) return; if (o.geometry.userData.own) o.geometry.dispose(); const m = o.material as THREE.Material; if (m.userData.own) { (m.userData.own as () => void)(); m.dispose(); } }); }
+  protected clear(group: THREE.Object3D) {
+    for (const child of [...group.children]) { if (child.userData.keep) continue; if (child instanceof THREE.Mesh || child instanceof THREE.InstancedMesh) { if (child.geometry.userData.own) child.geometry.dispose(); const i = this.touch.indexOf(child as THREE.Mesh); if (i >= 0) this.touch.splice(i, 1); } this.clear(child); group.remove(child); }
+  }
+  setHeart(color: string | undefined, power: number) {
+    this.orb.visible = this.heartHalo.visible = !!color; if (!color) { this.heartLight.intensity = 0; return; }
+    const c = new THREE.Color(color); const { uniforms } = this.orb.material as THREE.ShaderMaterial; uniforms.uColor.value.copy(c); uniforms.uPower.value = power; this.heartHalo.material.color.copy(c); this.heartHalo.material.opacity = 0.16 + power * 0.3; this.heartLight.color.copy(c); this.heartLight.intensity = power * 2.4; this.aura.uGlow.value.copy(c);
+  }
+  setEyes(power: number) { this.eyes.color.copy(this.aura.uGlow.value).lerp(new THREE.Color('#fff'), 0.45 * power).multiplyScalar(power * 1.6); this.eyeHalo.material.color.copy(this.aura.uGlow.value); this.eyeHalo.material.opacity = power * 0.7; }
+  /** A slatted crate on the back that fills with what it digs. */
+  setPack(capacity: number, cargo: string[]) {
+    const key = `${Math.round(capacity)}:${cargo.join()}`; if (this.pack.userData.key === key) return; this.pack.userData.key = key; this.clear(this.pack); this.pack.visible = true; const { bark, brass } = parts(); const h = 0.3 + capacity * 0.034; const d = 0.36; const { w, y: high, z: back } = this.crate(h, d); this.pack.position.set(0, high, back);
+    const slat = (sx: number, sy: number, sz: number, x: number, y: number, z: number, material: THREE.Material = bark) => { const m = this.mesh(new THREE.BoxGeometry(sx, sy, sz), material, this.pack); m.geometry.userData.own = true; m.position.set(x, y, z); };
+    for (const x of [-1, 1]) for (const z of [-1, 1]) slat(0.05, h + 0.05, 0.05, (x * w) / 2, 0, (z * d) / 2, brass);
+    for (let i = 0; i < 4; i += 1) { const y = -h / 2 + 0.03 + (i * (h - 0.06)) / 3; for (const z of [-1, 1]) slat(w, 0.045, 0.025, 0, y, (z * d) / 2); for (const x of [-1, 1]) slat(0.025, 0.045, d, (x * w) / 2, y, 0); } slat(w, 0.03, d, 0, -h / 2, 0);
+    cargo.forEach((ore, i) => { const row = Math.floor(i / 4); const piece = this.mesh(orePiece(ore, i), oreMaterial(ore), this.pack); piece.geometry.userData.own = true; piece.position.set((i % 4 - 1.5) * w * 0.23, -h / 2 + 0.1 + row * 0.12, (i % 2 ? 0.07 : -0.07)); piece.rotation.set(i, i * 2, i * 0.7); });
+  }
+}
+
+/** The old frame: one build of six blocks, wider here and longer there. */
+export class GolemFigure extends Figure {
+  readonly blocks = new Map<BlockName, THREE.Mesh>();
+  readonly surfaces = new Map<BlockName, CarvedSurface>();
   private arms: Limb[] = []; private legs: Limb[] = [];
   private size = { thigh: 0.4, shin: 0.4, foot: 0.13, torsoH: 0.9, torsoW: 1, torsoD: 0.7, upper: 0.42, fore: 0.46 };
-  readonly pack = new THREE.Group();
 
-  constructor(public build: Build, private shadows = true) {
+  constructor(build: Build, shadows = true) {
+    super(build, shadows);
     for (const name of ['head', 'torso', 'upper', 'fore', 'thigh', 'shin'] as BlockName[]) this.surfaces.set(name, new CarvedSurface());
-    this.eyes = new THREE.MeshBasicMaterial({ color: '#000' });
-    this.orb = new THREE.Mesh(new THREE.IcosahedronGeometry(1, 5), coreMaterial());
-    this.root.add(this.body); this.body.add(this.headPivot);
-    this.heart.add(this.orb, this.heartHalo, this.heartLight); this.orb.visible = this.heartHalo.visible = false;
-    this.body.add(this.heart, this.pack); this.pack.visible = false;
     for (const side of [1, -1]) for (const [list, home] of [[this.arms, this.body], [this.legs, this.root]] as const) {
       const limb: Limb = { root: new THREE.Group(), mid: new THREE.Group(), end: new THREE.Group() }; const mirror = new THREE.Group(); mirror.scale.x = side; mirror.add(limb.root); limb.root.add(limb.mid); limb.mid.add(limb.end); home.add(mirror); list.push(limb);
     }
     this.shape();
   }
 
-  private mesh(geometry: THREE.BufferGeometry, material: THREE.Material, parent: THREE.Object3D, block?: BlockName) {
-    const mesh = new THREE.Mesh(geometry, material); mesh.castShadow = mesh.receiveShadow = this.shadows; parent.add(mesh); mesh.userData.block = block; if (block) this.touch.push(mesh); return mesh;
-  }
-  private clear(group: THREE.Object3D) {
-    for (const child of [...group.children]) { if (child.userData.keep) continue; if (child instanceof THREE.Mesh || child instanceof THREE.InstancedMesh) { if (child.geometry.userData.own) child.geometry.dispose(); const i = this.touch.indexOf(child as THREE.Mesh); if (i >= 0) this.touch.splice(i, 1); } this.clear(child); group.remove(child); }
-  }
   private hew(shape: Shape, mat: Mat, seg?: number) { const g = hewn(shape, mat, seg); g.userData.own = true; return g; }
 
   /** Rebuild the blocks of the given parts (all by default). Cheap enough to run on every drag step. */
@@ -346,21 +373,11 @@ export class GolemFigure {
 
   /** Warm highlight on the part in hand; the legs redden while they cannot bear the weight. */
   hold(part: Part | undefined, overload = 0) { for (const [block, mesh] of this.blocks) { const own = BLOCK_PART[block]; (mesh.material as THREE.Material).userData.held.value = own === 'legs' && overload > 0 ? -overload : part === own ? 1 : 0; } }
-  setHeart(color: string | undefined, power: number) {
-    this.orb.visible = this.heartHalo.visible = !!color; if (!color) { this.heartLight.intensity = 0; return; }
-    const c = new THREE.Color(color); const { uniforms } = this.orb.material as THREE.ShaderMaterial; uniforms.uColor.value.copy(c); uniforms.uPower.value = power; this.heartHalo.material.color.copy(c); this.heartHalo.material.opacity = 0.16 + power * 0.3; this.heartLight.color.copy(c); this.heartLight.intensity = power * 2.4; this.aura.uGlow.value.copy(c);
-  }
-  setEyes(power: number) { this.eyes.color.copy(this.aura.uGlow.value).lerp(new THREE.Color('#fff'), 0.45 * power).multiplyScalar(power * 1.6); this.eyeHalo.material.color.copy(this.aura.uGlow.value); this.eyeHalo.material.opacity = power * 0.7; }
-  /** A slatted crate on the back that fills with what it digs. */
-  setPack(capacity: number, cargo: string[]) {
-    const key = `${Math.round(capacity)}:${cargo.join()}`; if (this.pack.userData.key === key) return; this.pack.userData.key = key; this.clear(this.pack); this.pack.visible = true; const { bark, brass } = parts(); const s = this.size;
-    const w = Math.min(0.95, s.torsoW * 0.78); const h = 0.3 + capacity * 0.034; const d = 0.36; this.pack.position.set(0, s.torsoH * 0.5 + h * 0.32, -s.torsoD * 0.5 - d * 0.62);
-    const slat = (sx: number, sy: number, sz: number, x: number, y: number, z: number, material: THREE.Material = bark) => { const m = this.mesh(new THREE.BoxGeometry(sx, sy, sz), material, this.pack); m.geometry.userData.own = true; m.position.set(x, y, z); };
-    for (const x of [-1, 1]) for (const z of [-1, 1]) slat(0.05, h + 0.05, 0.05, (x * w) / 2, 0, (z * d) / 2, brass);
-    for (let i = 0; i < 4; i += 1) { const y = -h / 2 + 0.03 + (i * (h - 0.06)) / 3; for (const z of [-1, 1]) slat(w, 0.045, 0.025, 0, y, (z * d) / 2); for (const x of [-1, 1]) slat(0.025, 0.045, d, (x * w) / 2, y, 0); } slat(w, 0.03, d, 0, -h / 2, 0);
-    cargo.forEach((ore, i) => { const row = Math.floor(i / 4); const piece = this.mesh(orePiece(ore, i), oreMaterial(ore), this.pack); piece.geometry.userData.own = true; piece.position.set((i % 4 - 1.5) * w * 0.23, -h / 2 + 0.1 + row * 0.12, (i % 2 ? 0.07 : -0.07)); piece.rotation.set(i, i * 2, i * 0.7); });
-  }
-  get height() { return this.size.thigh + this.size.shin + this.size.foot + this.size.torsoH; }
+  get tall() { const s = this.size; return s.thigh + s.shin + s.foot + s.torsoH + 0.42 * this.build.parts.head.length; }
+  get wide() { return 2 + (this.build.parts.arms.girth - 1) * 0.5; }
+  get leg() { return this.build.parts.legs.length; }
+  get strike(): [number, number] { return [0.36 * this.build.parts.torso.girth + 0.1, 0.98]; }
+  protected crate(h: number, d: number) { const s = this.size; return { w: Math.min(0.95, s.torsoW * 0.78), y: s.torsoH * 0.5 + h * 0.32, z: -s.torsoD * 0.5 - d * 0.62 }; }
 
   pose(p: Pose) {
     const { thigh, shin, foot } = this.size; const awake = p.awake; const breath = Math.sin(p.time * 1.7) * 0.5 + 0.5; const shake = (p.tremble ?? 0) * Math.sin(p.time * 61) * 0.02; const kneel = p.kneel ?? 0;

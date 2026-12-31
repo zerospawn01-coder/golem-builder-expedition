@@ -1,18 +1,21 @@
 /** The waiting hall: six niches where finished golems stand, are mended, and are taken apart. */
 import * as THREE from 'three';
-import { GolemFigure, halo, hewn, parts, rand, surfaceOf } from './golem3d';
+import { halo, hewn, parts, rand, surfaceOf, type Figure } from './golem3d';
+import { figureOf } from './grown3d';
 import type { Build, Mat } from './model';
 import { circleTexture } from './room';
 
 export interface Resident { id: string; slot: number; build: Build; /** Has a heart. */ alive: boolean; /** 0–1 */ fn: number; mending: boolean }
 const WIDE = 1.72; const TALL = 2.72; const COLUMNS = 3;
 export const SLOTS = 6;
+/** The most that fits a niche; a body that grew beyond it is shown smaller there. */
+const ROOM = { w: 1.9, h: 2.5 };
 /** Where the feet of the golem in this niche stand. The lower row fills first. */
 export const slotAt = (slot: number) => new THREE.Vector3((slot % COLUMNS - 1) * WIDE, Math.floor(slot / COLUMNS) * TALL, 0);
 export const HALL = { width: WIDE * COLUMNS, height: TALL * 2, row: TALL };
 
 export class Yard {
-  readonly scene = new THREE.Scene(); private residents = new Map<string, { figure: GolemFigure; key: string; at: Resident }>(); private rings: THREE.MeshBasicMaterial[] = []; private spot: THREE.SpotLight; private chosen?: string;
+  readonly scene = new THREE.Scene(); private residents = new Map<string, { figure: Figure; key: string; at: Resident }>(); private rings: THREE.MeshBasicMaterial[] = []; private spot: THREE.SpotLight; private chosen?: string;
 
   constructor(environment: THREE.Texture | null) {
     const { scene } = this; scene.background = new THREE.Color('#0b0806'); scene.fog = new THREE.Fog('#120c08', 8, 24); scene.environment = environment; scene.environmentIntensity = 0.5;
@@ -33,10 +36,10 @@ export class Yard {
   }
 
   set(list: Resident[], chosen?: string) {
-    this.chosen = chosen; for (const [id, resident] of this.residents) if (!list.some((item) => item.id === id)) { this.scene.remove(resident.figure.root); this.residents.delete(id); }
+    this.chosen = chosen; for (const [id, resident] of this.residents) if (!list.some((item) => item.id === id)) { resident.figure.drop(); this.residents.delete(id); }
     for (const item of list) {
-      const key = JSON.stringify(item.build); let resident = this.residents.get(item.id); if (resident && resident.key !== key) { this.scene.remove(resident.figure.root); resident = undefined; }
-      if (!resident) { const figure = new GolemFigure(structuredClone(item.build)); figure.heartLight.visible = false; figure.root.userData.golem = item.id; this.scene.add(figure.root); resident = { figure, key, at: item }; this.residents.set(item.id, resident); }
+      const key = JSON.stringify(item.build); let resident = this.residents.get(item.id); if (resident && resident.key !== key) { resident.figure.drop(); resident = undefined; }
+      if (!resident) { const figure = figureOf(item.build); if (item.build.form) figure.root.scale.setScalar(Math.min(1, ROOM.w / figure.wide, ROOM.h / figure.tall)); figure.heartLight.visible = false; figure.root.userData.golem = item.id; this.scene.add(figure.root); resident = { figure, key, at: item }; this.residents.set(item.id, resident); }
       resident.at = item; resident.figure.root.position.copy(slotAt(item.slot)); resident.figure.setHeart(item.build.glow?.color, item.alive ? 0.35 + 0.5 * item.fn : 0); resident.figure.setEyes(item.alive ? 0.25 + 0.7 * item.fn : 0); resident.figure.aura.uPower.value = item.alive ? 0.25 + 0.6 * item.fn : 0.1;
     }
   }

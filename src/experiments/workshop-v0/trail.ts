@@ -1,7 +1,8 @@
 /** The ruin seen through the scrying mirror: the same golem, at work, following the orders it was given. */
 import * as THREE from 'three';
 import { REACH, SWING, gravityAt, gustAt, statsOf, type LiveGolem, type SimEvent, type World, type Wreck } from '../live-expedition-v0/sim';
-import { GolemFigure, halo, hewn, oreMaterial, orePiece, parts, rand, type Pose } from './golem3d';
+import { halo, hewn, oreMaterial, orePiece, parts, rand, type Figure, type Pose } from './golem3d';
+import { figureOf } from './grown3d';
 import { FoeLine } from './foes';
 import { ELEMENT_COLOR, FIRST_COLOR, FIRST_ID, type Build } from './model';
 import { ROOM, SITES, type PlaceId, type Site } from './places';
@@ -13,7 +14,7 @@ const VEIL = `varying vec2 vUv; uniform float uTime, uForce, uPace; uniform vec3
 }`;
 
 export class Trail {
-  readonly scene = new THREE.Scene(); figure?: GolemFigure; private id = ''; private stride = 0; private lastX = 0; private veins = new Map<string, THREE.Object3D[]>(); private rubble: THREE.Mesh[] = []; private time = { value: 0 };
+  readonly scene = new THREE.Scene(); figure?: Figure; private id = ''; private stride = 0; private lastX = 0; private veins = new Map<string, THREE.Object3D[]>(); private rubble: THREE.Mesh[] = []; private time = { value: 0 };
   private rock = new THREE.Mesh(hewn({ w: 0.7, h: 0.62, d: 0.6, seed: 77 }, 'stone', 7), oreMaterial('stone')); private mark: THREE.Mesh; private key: THREE.SpotLight; private glow = new THREE.PointLight('#5aa8ff', 0, 7, 1.5); private marks: THREE.MeshBasicMaterial[] = [];
   private foes: FoeLine; private flinch = 0; private dodge = 0; x = 0; dir: 1 | -1 = 1; /** Where to look: halfway between the two while they fight. */ gaze = 0; fighting = false;
 
@@ -45,7 +46,7 @@ export class Trail {
 
   /** Cores take the colour of the place they lie in. */
   private look(ore: string) { return ore === 'core' ? this.core : ore; }
-  enter(id: string, build: Build, world: World) { this.foes.meet(world.foes); if (this.id === id && this.figure) return; if (this.figure) this.scene.remove(this.figure.root); this.id = id; this.figure = new GolemFigure(structuredClone(build)); if (build.glow) this.figure.setHeart(build.glow.color, 1); this.figure.setEyes(1); this.scene.add(this.figure.root); this.lastX = 0; }
+  enter(id: string, build: Build, world: World) { this.foes.meet(world.foes); if (this.id === id && this.figure) return; this.figure?.drop(); this.id = id; this.figure = figureOf(build); if (build.glow) this.figure.setHeart(build.glow.color, 1); this.figure.setEyes(1); this.scene.add(this.figure.root); this.lastX = 0; }
 
   private ripples: Array<{ ring: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>; t: number }> = []; private foot = 0; /** Set for one frame when a foot comes down hard inside an anomaly. */ trod = 0;
   /** Inside an anomaly every footfall presses a ring of light into the ground: weight is shown by the step, not by stumbling. */
@@ -61,7 +62,7 @@ export class Trail {
   react(event: SimEvent) { this.foes.react(event); if (this.molten && (event.kind === 'rockHit' || event.kind === 'rockMiss')) { this.burst = 1; this.spout.position.x = event.x; } if (event.kind === 'foeHit') this.flinch = 1; if (event.kind === 'foeMiss') this.dodge = 1; }
 
   update(dt: number, time: number, world: World, golem: LiveGolem) {
-    const trip = golem.trip!; const { figure } = this; if (!figure) return; this.time.value = time; this.x = trip.x; this.dir = trip.dir; const moved = Math.abs(trip.x - this.lastX); this.lastX = trip.x; if (moved < 3) this.stride += (moved * 1.75) / Math.max(0.6, figure.build.parts.legs.length); const fn = golem.fn / 100;
+    const trip = golem.trip!; const { figure } = this; if (!figure) return; this.time.value = time; this.x = trip.x; this.dir = trip.dir; const moved = Math.abs(trip.x - this.lastX); this.lastX = trip.x; if (moved < 3) this.stride += (moved * 1.75) / Math.max(0.6, figure.leg); const fn = golem.fn / 100;
     const pose: Pose = { awake: 1, sag: (1 - fn) * 0.3, lean: trip.strain, time, tremble: fn < 0.3 ? 0.2 : 0 };
     const gale = this.site.hazes?.some((zone) => zone.kind === 'gust' && trip.x >= zone.from && trip.x <= zone.to) ? gustAt(trip.time) : 0; for (const gust of this.gusts) gust.value = 0.15 + gustAt(trip.time) * 1.5; pose.lean = Math.max(pose.lean ?? 0, gale * 2.2); if (trip.mode === 'walk') pose.walk = this.stride;
     if (trip.mode === 'dig') { const f = (trip.work * 4) % 1; pose.swing = f < 0.7 ? 1 - f / 0.7 : (f - 0.7) / 0.3; } if (trip.mode === 'break') { const f = trip.work / 0.8; pose.swing = f < 0.65 ? 1 - f / 0.65 : (f - 0.65) / 0.35; }

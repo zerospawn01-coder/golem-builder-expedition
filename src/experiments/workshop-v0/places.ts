@@ -89,3 +89,6 @@ SITES.region_foundry = {
 export const ROOM = { place: 'region_foundry' as PlaceId, x: 98.8 };
 SITES.region_mine.recipe = '霊木＋火の心臓、または 地の心臓＋再生ルーン';
 SITES.region_ruins.recipe = '水の心臓＋攻撃ルーン';
+
+/** What is seen from afar before setting out, where weight is the danger: a mana storm bears on body and load, a gust on the load alone. Which material to choose is never said. */
+export const omensOf = (place: PlaceId, layer: Layer) => SITES[place].dangers[layer].flatMap((name) => (name.includes('魔力嵐') ? [{ name, says: '機体重量と積載重量に応じて負荷が増大する。' }] : name.includes('突風') ? [{ name, says: '積載重量に応じて負荷が増大する。' }] : []));

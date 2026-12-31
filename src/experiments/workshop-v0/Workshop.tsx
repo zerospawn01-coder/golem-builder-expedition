@@ -7,7 +7,7 @@ import type { TraitType } from '../../types';
 import { FOES, LAYERS, ORE_NAME, capacityOf, statsOf, weightOf, type Layer, type Ore, type SimEvent } from '../live-expedition-v0/sim';
 import { DOCS, DOC_IDS, isDoc, legendsOf, type DocId } from './lore';
 import { MapView, Paper, newsOnMap } from './MapView';
-import { PLACES, ROOM, SITES, type PlaceId } from './places';
+import { PLACES, ROOM, SITES, omensOf, type PlaceId } from './places';
 import { BODY_BACK, HEART_BACK, HEART_COST, MAX_DESIGNS, MAX_GOLEMS, NAME_MAX, SEALS, awaken, barred, bill, breakUp, bringIn, canForge, clearPlan, conditionOf, designOf, dropDesign, firstTaken, foesAt, forge, giftsIn, goBack, golemOf, groundsFor, grow, growCost, heartOf, holderOf, keepDesign, keptNext, lacks, layOut, learn, leftShop, loadShop, mend, mendCost, missing, mount, moving, placeName, progress, rebuild, recall, rename, roomFound, saveShop, send, setBody, setRune, spare, startOver, stilled, storied, stunted, takeApart, tend, toHall, told, waiting, type Bar, type Lack, type Shop, type Stunt, type TripReport } from './shop';
 import { FIGURE } from './sigil';
 import { sound } from './sound';
@@ -208,14 +208,13 @@ const Room: React.FC<{ onRestart: () => void; onReturn: () => void }> = ({ onRes
     {legends.length ? legends.length < legendsOf(asked).length && <small>残りの断片は、まだ見つかっていない</small> : SITES[asked].sealed ? canEnter(asked) ? <span>解けた扉の下に、道が続いている。</span> : <><span>雲の上、火の河、毒の沼。</span><span>五つの封印の、さらに奥だ。</span><small>師の遺言より</small></> : mapped ? <span>「{giftName(SITES[asked].key!)}」を宿した体だけが入れる</span> : <span>「{giftName(SITES[asked].key!)}」を宿した体が、道を感じ取った。</span>}</>
     : <><strong>どこを探索する？</strong>{shop.reached.length < PLACES.length && <small>空白の先は、まだ誰も知らない</small>}</>}</div>;
   // Told before it sets out, as an observation: what to do about it is for the player to find.
-  const storm = Math.max(0, ...site.fields.filter((field) => field.from < LAYERS[orders.layer].to).map((field) => field.g));
   const orderPanel = <>
     <strong className="ws-name">{placeName(shop, orders.place)}</strong>
     {/* What a place holds is only known once someone has been there; its dangers are told beforehand. */}
     {!shop.reached.includes(orders.place) ? <p className="ws-loot"><span>何が採れるかは、着くまで分からない</span></p> : <p className="ws-loot">{site.ores.filter((ore) => ore !== 'core' && ore !== 'rune').map((ore) => ORE_NAME[ore]).join('・')}<span>{[...Object.keys(site.cores).map((id) => `${ELEMENT_NAME[id as Element]}の核`), ...(site.ores.includes('rune') && orders.layer === 1 ? [] : Object.keys(site.runes).length === RUNES.length ? ['4種のルーン'] : Object.keys(site.runes).map((id) => `${RUNE_NAME[id as keyof typeof RUNE_NAME]}ルーン`))].join('・')}{orders.layer < 3 ? '（奥ほど多い）' : ''}</span></p>}
     <div className="ws-tray ws-tray--orders">{LAYER_IDS.map((layer) => <button key={layer} type="button" className="ws-dest" aria-pressed={orders.layer === layer} onClick={() => order({ layer })}><span>{LAYERS[layer].name}{shop.spots[orders.place].wrecks.some((wreck) => layerOf(wreck.x) === layer) && <mark>残骸</mark>}</span><small>{site.dangers[layer].length ? site.dangers[layer].map((danger) => (!passed(danger, layer) ? <b key={danger}>{danger}</b> : danger === FOES.engine.name && stilled(shop, orders.place) ? <span key={danger}>停止した魔導機</span> : <s key={danger}>{danger}</s>)) : '安全'}</small></button>)}</div>
     {orders.place === ROOM.place && orders.layer === 3 && roomFound(shop) && !firstTaken(shop) && <p className="ws-omen ws-last"><b>最深部の部屋が見つかっている</b>最初に歩いた者が、眠っているはずだ</p>}
-    {storm > 0 && <p className="ws-omen"><b>{storm > 1.5 ? '強い' : ''}魔力嵐を観測。</b>機体重量と積載重量に応じて負荷が増大する。</p>}
+    {omensOf(orders.place, orders.layer).map((omen) => <p key={omen.name} className="ws-omen"><b>{omen.name}を観測。</b>{omen.says}</p>)}
     {orders.layer > 1 ? <label className="ws-keep"><span>荷が満ちるか、回収機能が <b>{orders.keep}%</b> を割ったら戻れ</span><input type="range" min={10} max={80} step={5} value={orders.keep} onChange={(e) => commit({ ...shopRef.current, orders: { ...orders, keep: Number(e.target.value) } })} aria-label="引き返す回収機能の割合" /></label> : <p className="ws-ask">浅層なら、傷んでいても必ず帰ってくる</p>}
   </>;
 

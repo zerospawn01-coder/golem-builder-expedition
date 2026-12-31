@@ -9,6 +9,7 @@
 import type { RuneType, TraitType } from '../../types';
 import { FOES, SEALS, STEP, advance, createWorld, layerAt, recall as callBack, type Foe, type FoeKind, type Layer, type Report, type SimEvent, type World, type Wreck } from '../live-expedition-v0/sim';
 import { BODIES, BODY_NAME, ELEMENTS, ELEMENT_NAME, MAX_GAINS, RUNES, callName, castOf, dice, forgeHeart, fullOf, gainOf, giftsOf, golemName, madeOf, type Boost, type Element, type Gain, type Golem, type Heart, type Mat, type Plan, type Tale } from './model';
+import { legendTitle, legendsOf } from './lore';
 import { PLACES, SITES, type PlaceId } from './places';
 
 export const SHOP_KEY = 'golem_builder_workshop_v0_state'; /** A workshop from before hearts carried the names, as it was. */ export const OLD_KEY = `${SHOP_KEY}_before_v4`;
@@ -54,7 +55,7 @@ export interface Shop {
   /** Those that are no more, newest first. */ gone: Gone[];
   /** Signs and records that golems came home with. */ found: string[];
   /** The golem that has just woken and still stands on the wheel. */ fresh?: string;
-  /** Places the workshop knows of. */ places: PlaceId[]; spots: Record<PlaceId, Spot>;
+  /** Places one of its golems can get into, or could. */ places: PlaceId[]; /** Those a golem has set foot in: only they have a name. */ reached: PlaceId[]; spots: Record<PlaceId, Spot>;
   /** Warped crystals set into the seal of the ruins. */ seals: number;
   away?: { id: string; place: PlaceId; world: World; at: number };
   report?: TripReport;
@@ -67,7 +68,7 @@ const openFrom = (id: PlaceId, seals: number) => !SITES[id].key && (!SITES[id].s
 export function createShop(): Shop {
   return {
     v: 4, nextId: 1, trips: 0, serials: none(ELEMENTS), stock: { clay: 0, wood: 6, stone: 9, iron: 0 }, cores: { fire: 4, water: 0, wind: 4, earth: 0 }, runes: { attack: 2, defense: 0, speed: 1, regen: 0 },
-    hearts: [], strayed: [], golems: [], plan: { body: 'stone', rune: 'attack' }, designs: [], seen: [], gone: [], found: [], places: PLACES.filter((id) => openFrom(id, 0)),
+    hearts: [], strayed: [], golems: [], plan: { body: 'stone', rune: 'attack' }, designs: [], seen: [], gone: [], found: [], places: PLACES.filter((id) => openFrom(id, 0)), reached: PLACES.filter((id) => openFrom(id, 0)),
     spots: Object.fromEntries(PLACES.map((id) => [id, { rubble: SITES[id].rubble ? 100 : 0, wrecks: [], away: {} }])) as Record<PlaceId, Spot>, seals: 0, orders: { place: 'region_quarry', layer: 1, keep: 40 }, knows: [],
   };
 }
@@ -203,7 +204,13 @@ export const foesAt = (shop: Shop, place: PlaceId): Foe[] => SITES[place].foes.m
 /** The one engine that is met here has been stopped, by whoever got that far, whether or not they came home to tell. */
 export const stilled = (shop: Shop, place: PlaceId) => SITES[place].foes.some((foe) => foe.once && stopped(shop, place, foe.kind));
 /** What is left to come upon in a layer. A thing that can be found in two states is found in one of them. */
-const relicsAt = (shop: Shop, place: PlaceId, layer: Layer) => { const still = stilled(shop, place); return (SITES[place].relics ?? []).filter((relic) => relic.layer === layer && !shop.found.includes(relic.id) && !shop.found.includes(relic.still?.id ?? '')).map(({ id, x, still: after }) => (still && after ? { ...after } : { id, x })); };
+const relicsAt = (shop: Shop, place: PlaceId, layer: Layer) => { const still = stilled(shop, place); return (SITES[place].relics ?? []).filter((relic) => (relic.lore ? relic.layer <= layer : relic.layer === layer) && !shop.found.includes(relic.id) && !shop.found.includes(relic.still?.id ?? '')).map(({ id, x, still: after }) => (still && after ? { ...after } : { id, x })); };
+/** What the map shows of a place: drawn in, only marked, or nothing at all. */
+export const onMap = (shop: Shop, id: PlaceId): 'known' | 'mark' | undefined => (shop.reached.includes(id) ? 'known' : shop.places.includes(id) || told(shop, id).length ? 'mark' : undefined);
+/** What has been brought home about a place. */
+export const told = (shop: Shop, id: PlaceId) => legendsOf(id).filter((legend) => shop.found.includes(legend));
+/** What the workshop can call a place: its name only once a golem has been there. */
+export const placeName = (shop: Shop, id: PlaceId) => (shop.reached.includes(id) ? SITES[id].name : told(shop, id).length ? legendTitle(id)! : SITES[id].sealed ? '封印の奥' : '名の無い場所');
 export type Bar = 'away' | 'heart' | 'mending' | 'key' | 'worn';
 /** Why this golem cannot leave with these orders, if it cannot. Anyone may go to a first layer: nothing there can stop them. */
 export function barred(shop: Shop, id: string | undefined): Bar | undefined {
@@ -216,7 +223,7 @@ export function send(shop: Shop, id: string, now: number): Shop {
     id, body: golem.body, core: heart.element, rune: golem.rune, fn: golem.fn, heart: heart.id, orders: { layer, load: 1, keep: layer === 1 ? 0 : keep }, made: madeOf(golem.body, golem.rune, heart, golem.gains, place),
     trip: { x: 0, dir: 1, mode: 'walk', modeTime: 0, time: 0, strain: 0, cargo: [], dug: {}, work: 0, rockTimer: 2.5, toll: { kneel: 0, kneelHits: 0, rock: 0, rockHits: 0, wear: 0 } },
   }] };
-  return { ...toHall(shop), trips: shop.trips + 1, report: undefined, plan: shop.plan.of === id ? { body: golem.body, rune: golem.rune } : shop.plan.heart === heart.id ? { ...shop.plan, heart: undefined } : shop.plan, away: { id, place, world, at: now } };
+  return { ...toHall(shop), trips: shop.trips + 1, report: undefined, reached: shop.reached.includes(place) ? shop.reached : [...shop.reached, place], plan: shop.plan.of === id ? { body: golem.body, rune: golem.rune } : shop.plan.heart === heart.id ? { ...shop.plan, heart: undefined } : shop.plan, away: { id, place, world, at: now } };
 }
 export const recall = (shop: Shop): Shop => (shop.away ? { ...shop, away: { ...shop.away, world: callBack(shop.away.world) } } : shop);
 
@@ -264,7 +271,8 @@ export function loadShop(store: Store | undefined = browserStore()): Shop {
     // Places that were added since are filled in, and golems that can already enter them bring them into view.
     const base = createShop(); const filled = { ...base, ...saved, spots: { ...base.spots, ...saved.spots } }; const shop = saved.v === 3 ? fromV3(filled as unknown as V3) : { ...filled, v: 4 as const }; const gifts = shop.golems.flatMap((golem) => giftsIn(shop, golem));
     const places = PLACES.filter((id) => shop.places.includes(id) || openFrom(id, shop.seals) || gifts.includes(SITES[id].key!));
-    return { ...shop, places, seen: [...new Set([...shop.seen, ...gifts, ...places.flatMap((id) => SITES[id].key ?? [])])] };
+    // Before there was a map every open place was known by name: whoever could go there keeps it so.
+    return { ...shop, places, reached: Array.isArray(saved.reached) ? places.filter((id) => saved.reached.includes(id)) : places, seen: [...new Set([...shop.seen, ...gifts, ...places.flatMap((id) => SITES[id].key ?? [])])] };
   } catch { return createShop(); }
 }
 type OldGone = Omit<Gone, 'broken'> & { body: Mat; rune: RuneType };
@@ -298,6 +306,7 @@ interface V2 { nextId: number; serials: Shop['serials']; stock: Shop['stock']; c
 function fromV2(old: V2): Shop {
   const fresh = createShop(); if (!Array.isArray(old.hearts) || !Array.isArray(old.golems) || !old.golems.every((golem) => BODIES.includes(golem.body))) return fresh; const golems: Golem[] = old.golems.filter((golem) => golem.awake && old.hearts.some((heart) => heart.id === golem.heart)).map(({ id, body, rune, heart }) => ({ id, body, rune, heart, fn: 100, cast: castOf(old.hearts.find((item) => item.id === heart)!) }));
   const used = (body: Mat) => 3 * old.golems.filter((golem) => golem.awake && golem.body === body).length; const stock = Object.fromEntries(BODIES.map((id) => [id, id === 'clay' ? 0 : Math.max(0, old.stock[id] - used(id))])) as Shop['stock']; const seen = golems.flatMap((golem) => giftsOf(golem, old.hearts.find((heart) => heart.id === golem.heart)));
-  return never({ ...fresh, nextId: old.nextId, serials: old.serials, stock, cores: old.cores, hearts: old.hearts, golems, places: PLACES.filter((id) => openFrom(id, 0) || seen.includes(SITES[id].key!)), knows: old.knows.filter((what) => what !== 'send') });
+  const places = PLACES.filter((id) => openFrom(id, 0) || seen.includes(SITES[id].key!));
+  return never({ ...fresh, nextId: old.nextId, serials: old.serials, stock, cores: old.cores, hearts: old.hearts, golems, places, reached: places, knows: old.knows.filter((what) => what !== 'send') });
 }
 export function saveShop(shop: Shop, store: Store | undefined = browserStore()) { try { store?.setItem(SHOP_KEY, JSON.stringify(shop)); } catch { /* keep working without a save */ } }

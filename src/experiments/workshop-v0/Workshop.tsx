@@ -8,7 +8,7 @@ import { FOES, LAYERS, ORE_NAME, capacityOf, statsOf, weightOf, type Layer, type
 import { DOCS, DOC_IDS, isDoc, legendsOf, type DocId } from './lore';
 import { MapView, newsOnMap } from './MapView';
 import { PLACES, SITES, type PlaceId } from './places';
-import { BODY_BACK, HEART_BACK, HEART_COST, MAX_DESIGNS, MAX_GOLEMS, NAME_MAX, SEALS, awaken, barred, bill, breakUp, bringIn, canForge, clearPlan, conditionOf, designOf, dropDesign, foesAt, forge, giftsIn, golemOf, groundsFor, grow, growCost, heartOf, holderOf, keepDesign, lacks, layOut, learn, loadShop, mend, mendCost, missing, mount, moving, placeName, progress, rebuild, recall, rename, saveShop, send, setBody, setRune, stilled, storied, stunted, takeApart, tend, toHall, told, waiting, type Bar, type Lack, type Shop, type Stunt, type TripReport } from './shop';
+import { BODY_BACK, HEART_BACK, HEART_COST, MAX_DESIGNS, MAX_GOLEMS, NAME_MAX, SEALS, awaken, barred, bill, breakUp, bringIn, canForge, clearPlan, conditionOf, designOf, dropDesign, foesAt, forge, giftsIn, golemOf, groundsFor, grow, growCost, heartOf, holderOf, keepDesign, lacks, layOut, learn, loadShop, mend, mendCost, missing, mount, moving, placeName, progress, rebuild, recall, rename, saveShop, send, setBody, setRune, startOver, stilled, storied, stunted, takeApart, tend, toHall, told, waiting, type Bar, type Lack, type Shop, type Stunt, type TripReport } from './shop';
 import { FIGURE } from './sigil';
 import { sound } from './sound';
 import { Stage, type Away } from './stage';
@@ -75,7 +75,11 @@ const Report: React.FC<{ report: TripReport }> = ({ report }) => {
   </div>;
 };
 
-export default function Workshop() {
+/** Beginning again takes the whole room down and sets up a new one, so that nothing of the old lingers on screen. */
+export default function Workshop() { const [round, setRound] = useState(0); return <Room key={round} onRestart={() => { startOver(); setRound(round + 1); }} />; }
+/** The page of the codex that asks before everything is given up. */
+const RESTART = 'restart';
+const Room: React.FC<{ onRestart: () => void }> = ({ onRestart }) => {
   const rootRef = useRef<HTMLDivElement>(null); const topRef = useRef<HTMLElement>(null); const canvasRef = useRef<HTMLCanvasElement>(null); const benchRef = useRef<HTMLDivElement>(null); const stageRef = useRef<Stage | null>(null);
   const [shop, setShop] = useState<Shop>(() => tend(loadShop(), Date.now())); const shopRef = useRef(shop); const [mode, setMode] = useState<Mode>(shop.golems.length && !shop.fresh ? 'yard' : 'heart'); const [pick, setPick] = useState<string>(); const [chosen, setChosen] = useState<string>(); const [asked, setAsked] = useState<PlaceId>(); const [bloom, setBloom] = useState<string[]>([]); const [news, setNews] = useState<PlaceId[]>([]); const [drawings, setDrawings] = useState(false); const [wanted, setWanted] = useState<Element>(); const [dropping, setDropping] = useState<string>(); const [arriving, setArriving] = useState(true); const [boost, setBoost] = useState<Boost>(); const [ground, setGround] = useState<PlaceId>(); const [naming, setNaming] = useState<{ id: string; text: string }>(); const [book, setBook] = useState<'gifts' | 'tales' | 'docs'>(); const [leaf, setLeaf] = useState<string>();
   const [busy, setBusy] = useState(false); const [mirror, setMirror] = useState(false); const mirrorRef = useRef(mirror); mirrorRef.current = mirror; const [reading, setReading] = useState(false); const [sure, setSure] = useState(false); const [on, setOn] = useState(true); const [broken, setBroken] = useState(false); const [now, setNow] = useState(Date.now);
@@ -189,8 +193,9 @@ export default function Workshop() {
     <p className="ws-ask ws-leaf">{leaf && GIFTS[leaf as TraitType] ? known ? <><span>{GIFTS[leaf as TraitType].description.split('。')[0]}</span><b>{SITES[opens([leaf])[0]].recipe}</b></> : <span>まだ宿していない。伝承に手がかりがあるかもしれない</span> : `宿した特性 ${shop.seen.length}/${gifted.length}`}</p>
   </> : book === 'docs' ? leaf && isDoc(leaf) ? <Doc id={leaf} /> : <>
     <div className="ws-places ws-places--docs">{docs.map((id) => <button key={id} type="button" className="ws-place" data-hint={!knows(`read:${id}`) || undefined} onClick={() => { sound.tap(); setLeaf(id); commit(learn(shopRef.current, `read:${id}`)); }}><span>{DOCS[id].title}</span></button>)}</div>
-  </> : page ? <><strong className="ws-name">{page.name}</strong><Tale of={page} /></> : <>
+  </> : page ? <><strong className="ws-name">{page.name}</strong><Tale of={page} /></> : leaf === RESTART ? <div className="ws-omen ws-saying" data-end><strong>最初から始める？</strong><span>ゴーレム{shop.golems.length}体、心臓{shop.hearts.length}個、素材、</span><span>記録、文書、地図が全て消える。</span><small>名付けた者たちにも、もう会えない</small></div> : <>
     {everyone.length ? <div className="ws-draws ws-draws--tales">{everyone.map((item) => <button key={item.id} type="button" data-gone={item.state === 'lost' || item.state === 'gone' || undefined} style={tint(item.element ? ELEMENT_COLOR[item.element] : '#8d7a5c')} onClick={() => { sound.tap(); setLeaf(item.id); }}><i style={item.body ? { backgroundImage: swatches[item.body] } : { background: 'var(--c)', borderRadius: '50%' }} /><span>{item.name}</span><small>{item.state === 'here' ? `探索 ${item.tale?.trips ?? 0}回` : item.state === 'shelf' ? '体を待っている' : item.end?.startsWith('心臓を') || !item.body ? item.end : `帰らず・探索 ${item.tale?.trips ?? 0}回`}</small></button>)}</div> : <p className="ws-empty">まだ誰もいない</p>}
+    <button type="button" className="ws-restart" onClick={() => { sound.tap(); setLeaf(RESTART); }}>最初から始める</button>
   </>;
   // What is known of the place pointed at on the map: its legend as it was found, never what to build.
   const canEnter = (id: PlaceId) => !SITES[id].key || golemGifts.includes(SITES[id].key!); const legends = asked ? told(shop, asked) : []; const mapped = !!asked && shop.reached.includes(asked);
@@ -201,7 +206,8 @@ export default function Workshop() {
   const storm = Math.max(0, ...site.fields.filter((field) => field.from < LAYERS[orders.layer].to).map((field) => field.g));
   const orderPanel = <>
     <strong className="ws-name">{placeName(shop, orders.place)}</strong>
-    <p className="ws-loot">{site.ores.filter((ore) => ore !== 'core' && ore !== 'rune').map((ore) => ORE_NAME[ore]).join('・')}<span>{[...Object.keys(site.cores).map((id) => `${ELEMENT_NAME[id as Element]}の核`), ...(site.ores.includes('rune') && orders.layer === 1 ? [] : Object.keys(site.runes).length === RUNES.length ? ['4種のルーン'] : Object.keys(site.runes).map((id) => `${RUNE_NAME[id as keyof typeof RUNE_NAME]}ルーン`))].join('・')}{orders.layer < 3 ? '（奥ほど多い）' : ''}</span></p>
+    {/* What a place holds is only known once someone has been there; its dangers are told beforehand. */}
+    {!shop.reached.includes(orders.place) ? <p className="ws-loot"><span>何が採れるかは、着くまで分からない</span></p> : <p className="ws-loot">{site.ores.filter((ore) => ore !== 'core' && ore !== 'rune').map((ore) => ORE_NAME[ore]).join('・')}<span>{[...Object.keys(site.cores).map((id) => `${ELEMENT_NAME[id as Element]}の核`), ...(site.ores.includes('rune') && orders.layer === 1 ? [] : Object.keys(site.runes).length === RUNES.length ? ['4種のルーン'] : Object.keys(site.runes).map((id) => `${RUNE_NAME[id as keyof typeof RUNE_NAME]}ルーン`))].join('・')}{orders.layer < 3 ? '（奥ほど多い）' : ''}</span></p>}
     <div className="ws-tray ws-tray--orders">{LAYER_IDS.map((layer) => <button key={layer} type="button" className="ws-dest" aria-pressed={orders.layer === layer} onClick={() => order({ layer })}><span>{LAYERS[layer].name}{shop.spots[orders.place].wrecks.some((wreck) => layerOf(wreck.x) === layer) && <mark>残骸</mark>}</span><small>{site.dangers[layer].length ? site.dangers[layer].map((danger) => (!passed(danger, layer) ? <b key={danger}>{danger}</b> : danger === FOES.engine.name && stilled(shop, orders.place) ? <span key={danger}>停止した魔導機</span> : <s key={danger}>{danger}</s>)) : '安全'}</small></button>)}</div>
     {storm > 0 && <p className="ws-omen"><b>{storm > 1.5 ? '強い' : ''}魔力嵐を観測。</b>機体重量と積載重量に応じて負荷が増大する。</p>}
     {orders.layer > 1 ? <label className="ws-keep"><span>荷が満ちるか、回収機能が <b>{orders.keep}%</b> を割ったら戻れ</span><input type="range" min={10} max={80} step={5} value={orders.keep} onChange={(e) => commit({ ...shopRef.current, orders: { ...orders, keep: Number(e.target.value) } })} aria-label="引き返す回収機能の割合" /></label> : <p className="ws-ask">浅層なら、傷んでいても必ず帰ってくる</p>}
@@ -232,6 +238,7 @@ export default function Workshop() {
       {mirror ? null : reportOpen ? <Report report={report} /> : book && !inHall ? bookPanel : mode === 'heart' ? heartPanel : mode === 'build' ? (shop.fresh ? freshPanel : drawings ? drawingPanel : buildPanel) : mode === 'go' && golem ? goPanel : mode === 'order' && golem ? orderPanel : mode === 'grow' && golem ? growPanel : mode === 'tale' && golem ? talePanel : yardPanel}
       {mirror ? <nav className="ws-nav ws-nav--mirror"><button type="button" disabled={trip?.dir === -1} onClick={() => { sound.tap(); commit(recall(shopRef.current)); }}>{trip?.dir === -1 ? '帰路' : '呼び戻す'}</button><button type="button" className="ws-main" onClick={() => { sound.tap(); setMirror(false); }}>鏡を閉じる</button></nav>
         : reportOpen ? <nav className="ws-nav ws-nav--two">{((inHall ? [['heart', '工房へ'], ['yard', '閉じる']] : [[mode, '閉じる'], ['yard', '待機場所へ']]) as Array<[Mode, string]>).map(([id, label]) => <button key={id} type="button" className="ws-main" onClick={() => { go(id); commit({ ...shopRef.current, report: undefined }); }}>{label}</button>)}</nav>
+        : book === 'tales' && !inHall && leaf === RESTART ? <nav className="ws-nav ws-nav--two"><button type="button" data-sure onClick={() => { sound.wake(); sound.shatter(); onRestart(); }}>最初から始める</button><button type="button" className="ws-main" onClick={() => { sound.tap(); setLeaf(undefined); }}>やめる</button></nav>
         : book && !inHall ? <nav className="ws-nav ws-nav--book">{page || (book === 'docs' && leaf) ? <button type="button" onClick={() => { sound.tap(); setLeaf(undefined); }}>一覧へ</button> : ([['gifts', '特性'], ['tales', '記録'], ...(docs.length ? [['docs', '文書']] : [])] as Array<[NonNullable<typeof book>, string]>).map(([id, label]) => <button key={id} type="button" aria-pressed={book === id} data-hint={(id === 'docs' && book !== id && unread) || undefined} onClick={() => { sound.tap(); setLeaf(undefined); setBook(id); }}>{label}</button>)}<button type="button" onClick={() => { sound.tap(); setBook(undefined); }}>閉じる</button></nav>
         : mode === 'grow' && golem ? <nav className="ws-nav ws-nav--mirror"><button type="button" onClick={() => go('yard')}>戻る</button><button type="button" className="ws-main" disabled={!boost || !!stunt || taken >= MAX_GAINS} onClick={() => strengthen(golem)}>{boost && stunt ? STUNTED[stunt] : '施す'}</button></nav>
         : mode === 'tale' && golem ? <nav className="ws-nav ws-nav--one"><button type="button" onClick={() => go('yard')}>戻る</button></nav>
@@ -248,4 +255,4 @@ export default function Workshop() {
         </nav>}
     </div>
   </div>;
-}
+};

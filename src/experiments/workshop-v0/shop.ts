@@ -310,3 +310,10 @@ function fromV2(old: V2): Shop {
   return never({ ...fresh, nextId: old.nextId, serials: old.serials, stock, cores: old.cores, hearts: old.hearts, golems, places, reached: places, knows: old.knows.filter((what) => what !== 'send') });
 }
 export function saveShop(shop: Shop, store: Store | undefined = browserStore()) { try { store?.setItem(SHOP_KEY, JSON.stringify(shop)); } catch { /* keep working without a save */ } }
+/** Where the workshop that was given up for a new one is kept, untouched. Of several, the one that had seen most expeditions stays. */
+export const LEFT_KEY = `${SHOP_KEY}_before_restart`;
+/** Begin again with nothing made and an empty map. Only this workshop's own save is touched. */
+export function startOver(store: Store | undefined = browserStore()): Shop {
+  try { const raw = store?.getItem(SHOP_KEY); const trips = (text?: string | null) => (JSON.parse(text ?? 'null') as Shop | null)?.trips ?? -1; if (raw && trips(raw) >= trips(store!.getItem(LEFT_KEY))) store!.setItem(LEFT_KEY, raw); } catch { /* begin again all the same */ }
+  const shop = createShop(); saveShop(shop, store); return shop;
+}

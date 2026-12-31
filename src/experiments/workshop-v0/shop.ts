@@ -319,8 +319,23 @@ function fromV2(old: V2): Shop {
 export function saveShop(shop: Shop, store: Store | undefined = browserStore()) { try { store?.setItem(SHOP_KEY, JSON.stringify(shop)); } catch { /* keep working without a save */ } }
 /** Where the workshop that was given up for a new one is kept, untouched. Of several, the one that had seen most expeditions stays. */
 export const LEFT_KEY = `${SHOP_KEY}_before_restart`;
+const tripsOf = (raw?: string | null) => { try { return (JSON.parse(raw ?? 'null') as Shop | null)?.trips ?? -1; } catch { return -1; } };
+/** Which workshop would be the one kept aside after beginning again: this one, or the one that is there already. None where nothing can be saved. */
+export function keptNext(store: Store | undefined = browserStore()): 'this' | 'other' | undefined {
+  try { const raw = store?.getItem(SHOP_KEY); return raw ? (tripsOf(raw) >= tripsOf(store!.getItem(LEFT_KEY)) ? 'this' : 'other') : undefined; } catch { return undefined; }
+}
 /** Begin again with nothing made and an empty map. Only this workshop's own save is touched. */
 export function startOver(store: Store | undefined = browserStore()): Shop {
-  try { const raw = store?.getItem(SHOP_KEY); const trips = (text?: string | null) => (JSON.parse(text ?? 'null') as Shop | null)?.trips ?? -1; if (raw && trips(raw) >= trips(store!.getItem(LEFT_KEY))) store!.setItem(LEFT_KEY, raw); } catch { /* begin again all the same */ }
+  try { if (keptNext(store) === 'this') store!.setItem(LEFT_KEY, store!.getItem(SHOP_KEY)!); } catch { /* begin again all the same */ }
   const shop = createShop(); saveShop(shop, store); return shop;
+}
+/** The workshop kept aside, to look at. Nothing is changed by looking. */
+export function leftShop(store: Store | undefined = browserStore()): Shop | undefined {
+  try { const raw = store?.getItem(LEFT_KEY); return raw && Array.isArray((JSON.parse(raw) as Shop).golems) ? loadShop({ getItem: (key) => (key === SHOP_KEY ? raw : null), setItem() {}, removeItem() {} }) : undefined; } catch { return undefined; }
+}
+/** Go back to it. The two change places, so neither is lost. Says whether it could be done; if not, both are where they were. */
+export function goBack(store: Store | undefined = browserStore()): boolean {
+  if (!leftShop(store)) return false; const left = store!.getItem(LEFT_KEY)!; const own = store!.getItem(SHOP_KEY);
+  try { store!.setItem(SHOP_KEY, left); if (own) store!.setItem(LEFT_KEY, own); else store!.removeItem(LEFT_KEY); return true; }
+  catch { try { if (own) store!.setItem(SHOP_KEY, own); else store!.removeItem(SHOP_KEY); store!.setItem(LEFT_KEY, left); } catch { /* the first of the two writes changed nothing */ } return false; }
 }

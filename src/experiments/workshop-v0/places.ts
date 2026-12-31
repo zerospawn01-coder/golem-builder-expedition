@@ -79,7 +79,7 @@ export const SITES = {
 } as Record<PlaceId, Site>;
 // The second chapter begins here: the works where golems were once made. The hammers never stopped.
 SITES.region_foundry = {
-  id: 'region_foundry', name: '忘れられた製造施設', sealed: true, falls: '落ちる槌', ores: ['clay', 'iron'], cores: {}, runes: { attack: 0.4, defense: 0.4, speed: 0.4, regen: 0.4 },
+  id: 'region_foundry', name: '古の工房', sealed: true, falls: '落ちる槌', ores: ['clay', 'iron'], cores: {}, runes: { attack: 0.4, defense: 0.4, speed: 0.4, regen: 0.4 },
   veins: veins([[12, 'clay', 2], [19, 'iron', 6], [27, 'clay', 4], [45, 'clay', 2], [52, 'iron', 8], [60, 'clay', 6], [77, 'clay', 3], [83, 'iron', 7], [94, 'iron', 10]]),
   fields: [], rocks: [{ from: 41, to: 63, every: 4.6 }, { from: 76, to: 98, every: 3.8 }], foes: [{ kind: 'engine', x: 72.6 }],
   relics: [{ id: 'wreck', x: 4, layer: 1 }, { id: 'make', x: 8, layer: 1 }, { id: 'draft', x: 37.5, layer: 2 }, { id: 'log', x: 74.6, layer: 3 }],

@@ -70,7 +70,7 @@ const Report: React.FC<{ report: TripReport }> = ({ report }) => {
     <strong>{report.name}{report.lost ? 'は帰らなかった' : 'が帰った'}</strong>
     <span>{SITES[report.place].name}{report.lost ? `の${LAYERS[layerOf(report.x)].name}で崩れた。心臓と荷は残骸の中にある` : `・${report.reason === 'EMPTY' && report.rescued.length && !got.length ? '心臓を抱いて戻った' : report.reason ? WHY[report.reason] : ''}・${Math.round(report.time ?? 0)}秒`}</span>
     {!report.lost && (got.length > 0 || !report.rescued.length) && <span className="ws-haul">{got.length ? got.map(([name, count, color]) => <b key={name}><i style={{ background: color }} />{name} {count}</b>) : '手ぶら'}</span>}
-    {report.room && <span className="ws-unsealed"><b>三つの記録が揃った</b>製造施設の最深部に、まだ部屋がある</span>}
+    {report.room && <span className="ws-unsealed"><b>三つの記録が揃った</b>古の工房の最深部に、まだ部屋がある</span>}
     {report.unsealed && <span className="ws-unsealed"><b>遺跡の封印が解けた</b>その奥に、まだ道が続いている</span>}
     {!!report.relics?.length && <span className="ws-fought">{report.relics.filter(isDoc).map((id) => <b key={id} data-sign>{DOCS[id].news}</b>)}</span>}
     {(!!report.foes?.length || report.opened || !!report.rescued.length) && <span className="ws-fought">{report.rescued.map((heart) => <b key={heart.id} data-won>{heart.first && !heart.tale ? `${heartName(heart)}を持ち帰った` : `${callName(heart)}${heart.name ? 'の心臓' : ''}を取り戻した`}</b>)}{report.opened && <b data-won>瓦礫を砕いて道を開いた</b>}{report.foes?.map((foe) => <b key={foe.x} data-won={foe.hp <= 0 || undefined}>{FOES[foe.kind].name}{foe.hp <= 0 ? `を${foe.blows}撃で${SITES[report.place].foes.some((item) => item.x === foe.x && item.once) ? '停止させた' : '倒した'}` : 'に敵わなかった'}</b>)}</span>}

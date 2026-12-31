@@ -18,7 +18,7 @@ const SIGN: Record<PlaceId | 'home', string> = {
   region_sky: 'M-16 0H16L7 9 2 6-3 13-8 6ZM-9 0V-9H-4V0M4 0V-12H9V0M-20-6H-15M14-9H21',
   region_marsh: 'M-19 10H19M-12 10Q-13-2-9-9M-8 10V-3M5 10Q4 0 8-6M10 10V1M-4 4Q0 0 3 4M-16-10Q-12-14-8-11M4-11Q9-15 14-11',
   region_ruins: 'M-19 11H19M-15 11V-6H-9V11M9 11V-6H15V11M-19-6L0-17 19-6ZM-4 11V0H4V11',
-  // What one goes there for, drawn as in an old book of alchemy: the heart itself.
+  // What one goes there for, drawn as in an old book of alchemy: the heart itself. In red from the start, in black once a golem has been there.
   region_foundry: 'M-3-9V-17H2V-11Q4-15 9-14L10-9Q15-5 13 2 10 11 0 16-12 10-13 1-13-7-3-9ZM-8-8L-11-14M-3.2 1A3.2 3.2 0 1 0 3.2 1A3.2 3.2 0 1 0 -3.2 1M0 4.2V10M-3-.5L-8-3M3-.5L8-4',
 };
 /** How far a way swings out, where it would run over a name otherwise. */
@@ -69,7 +69,7 @@ export const MapView: React.FC<{ shop: Shop; asked?: PlaceId; bloom: string[]; c
     <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden>{shown.map(({ id, state, from, fresh }) => { if (!from) return null; const [x, y] = SPOT[from]; const [u, v] = SPOT[id]; const bend = BEND[id] ?? 0.13; return <path key={id + state} d={`M${x} ${y}Q${(x + u) / 2 + (v - y) * bend} ${(y + v) / 2 - (u - x) * bend} ${u} ${v}`} vectorEffect="non-scaling-stroke" data-dim={state === 'mark' || undefined} data-fresh={fresh >= 0 || undefined} />; })}</svg>
     <span className="ws-pin" style={{ left: `${SPOT.home[0]}%`, top: `${SPOT.home[1]}%` }}><svg viewBox="-22 -22 44 44" aria-hidden><path d={SIGN.home} /></svg><b>工房</b></span>
     {shown.map(({ id, state, fresh }) => { const pieces = told(shop, id).length; const torn = id === 'region_ruins' && state === 'mark' && pieces > 0; return <button key={id + state} type="button" className="ws-pin" style={{ left: `${SPOT[id][0]}%`, top: `${SPOT[id][1]}%`, '--at': `${Math.max(0, fresh) * 0.16}s` } as React.CSSProperties} data-state={state} data-fresh={fresh >= 0 || undefined} data-shut={!canEnter(id) || undefined} data-hint={(id === 'region_quarry' && !shop.knows.includes('send')) || undefined} aria-pressed={asked === id} onClick={() => onPick(id)}>
-      <svg viewBox="-22 -22 44 44" aria-hidden>{state === 'known' ? <path d={SIGN[id]} /> : <><circle r="17" /><path d="M-6-6L6 6M6-6L-6 6" /></>}</svg><b>{placeName(shop, id)}</b>
+      <svg viewBox="-22 -22 44 44" aria-hidden>{state === 'known' || SITES[id].sealed ? <path d={SIGN[id]} /> : <><circle r="17" /><path d="M-6-6L6 6M6-6L-6 6" /></>}</svg><b>{placeName(shop, id)}</b>
       {torn ? <small>{pieces}／3</small> : id === 'region_ruins' && state === 'known' ? <small>{shop.seals < SEALS ? `封印 ${shop.seals}/${SEALS}` : '開封済'}</small> : null}</button>; })}
   </div></div>;
 };
